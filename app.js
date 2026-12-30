@@ -1,8 +1,10 @@
 import { h, render } from 'preact';
-import { useState, useEffect, useRef, useMemo } from 'preact/hooks';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import T from './theory.js';
 import Synth from './audio.js';
+import { parseMidi } from './midifile.js';
+import { createPlayer } from './player.js';
 import { STRINGS, langFromUrl, setLangInUrl } from './i18n.js';
 import '@fontsource/gfs-didot/greek.css';
 import '@fontsource/gfs-didot/latin.css';
@@ -61,6 +63,8 @@ const MoonIcon = () => html`
   </svg>`;
 const PlayIcon = () => html`
   <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z" /></svg>`;
+const PauseIcon = () => html`
+  <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>`;
 const StopIcon = () => html`
   <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="currentColor"><rect x="5" y="5" width="14" height="14" /></svg>`;
 const RestartIcon = () => html`
@@ -75,17 +79,20 @@ const Meander = () => html`<div class="meander" aria-hidden="true"></div>`;
 const WHITE_PCS = [0, 2, 4, 5, 7, 9, 11];
 const isBlack = (m) => !WHITE_PCS.includes(T.pc(m));
 
-function Piano({ low, high, active, scalePcs, root, target, keyLabels, nameOf, ariaLabel, onPress, onRelease }) {
-  const WW = 26, WH = 120, BW = 16, BH = 76;
-  const { whites, blacks, width } = useMemo(() => {
-    const whites = [], blacks = [];
-    let x = 0;
-    for (let m = low; m <= high; m++) {
-      if (isBlack(m)) blacks.push({ m, x: x - BW / 2 });
-      else { whites.push({ m, x }); x += WW; }
-    }
-    return { whites, blacks, width: x };
-  }, [low, high]);
+const WW = 26, BW = 16; // white and black key widths
+function keyLayout(low, high) {
+  const whites = [], blacks = [];
+  let x = 0;
+  for (let m = low; m <= high; m++) {
+    if (isBlack(m)) blacks.push({ m, x: x - BW / 2 });
+    else { whites.push({ m, x }); x += WW; }
+  }
+  return { whites, blacks, width: x };
+}
+
+function Piano({ low, high, active, scalePcs, root, targets, keyLabels, nameOf, ariaLabel, onPress, onRelease }) {
+  const WH = 120, BH = 76;
+  const { whites, blacks, width } = useMemo(() => keyLayout(low, high), [low, high]);
 
   const pointers = useRef(new Map());
   const down = (e, m) => {
@@ -99,7 +106,7 @@ function Piano({ low, high, active, scalePcs, root, target, keyLabels, nameOf, a
     if (m !== undefined) { pointers.current.delete(e.pointerId); onRelease(m); }
   };
   const cls = (base, m) => [base,
-    active[m] && 'active', target === m && 'target',
+    active[m] && 'active', targets.includes(m) && 'target',
     scalePcs.includes(T.pc(m)) && 'inscale', T.pc(m) === root && 'root'].filter(Boolean).join(' ');
   const dot = (m) => scalePcs.includes(T.pc(m)) && !active[m];
 
@@ -120,11 +127,81 @@ function Piano({ low, high, active, scalePcs, root, target, keyLabels, nameOf, a
     </svg>`;
 }
 
+// ---------- Song roll: notes fall onto the piano keys below ----------
+
+const ROLL_MS = 3000; // how much of the song is visible
+
+function SongRoll({ player, frameRef, low, high, ariaLabel }) {
+  const canvasRef = useRef(null);
+  const seekRef = useRef(null);
+  const keys = useMemo(() => {
+    const { whites, blacks, width } = keyLayout(low, high);
+    const at = new Map();
+    whites.forEach(({ m, x }) => at.set(m, { x: x + 3, w: WW - 6 }));
+    blacks.forEach(({ m, x }) => at.set(m, { x: x + 1, w: BW - 2 }));
+    return { at, width, octaves: whites.filter(({ m }) => T.pc(m) === 0).map(({ x }) => x) };
+  }, [low, high]);
+
+  const draw = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const s = player.state;
+    const dpr = window.devicePixelRatio || 1;
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    }
+    const css = getComputedStyle(document.documentElement);
+    const color = (name) => css.getPropertyValue(name).trim();
+    const g = canvas.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const kx = W / keys.width, ky = H / ROLL_MS;
+    g.fillStyle = color('--rule');
+    keys.octaves.forEach((x) => g.fillRect(Math.round(x * kx), 0, 1, H));
+    if (!s.song) return;
+
+    const mine = (n) => s.part === 'all' || n.part === s.part;
+    const fills = { hit: color('--olive'), missed: color('--terracotta'), mine: color('--blue') };
+    const paint = (own) => {
+      for (const n of s.song.notes) {
+        if (n.on > s.pos + ROLL_MS) break;
+        const key = keys.at.get(n.m);
+        if (n.off < s.pos || !key || mine(n) !== own) continue;
+        const bottom = H - (n.on - s.pos) * ky;
+        const height = Math.max((n.off - n.on) * ky - 2, 3);
+        g.fillStyle = own ? fills[n.result || 'mine'] : color('--rule');
+        g.fillRect(key.x * kx, bottom - height, key.w * kx, height);
+      }
+    };
+    paint(false);
+    paint(true);
+  };
+  const frame = () => {
+    draw();
+    if (seekRef.current) seekRef.current.value = player.state.pos;
+  };
+  frameRef.current = frame;
+  useEffect(frame); // also after every render: part, theme and range changes
+  useEffect(() => {
+    const observer = new ResizeObserver(() => frameRef.current?.());
+    observer.observe(canvasRef.current);
+    return () => { observer.disconnect(); frameRef.current = null; };
+  }, []);
+
+  return html`
+    <div>
+      <input ref=${seekRef} class="seek" style=${{ width: '100%' }} type="range" min=${player.state.start} max=${player.state.end} step="any"
+             aria-label=${ariaLabel} onInput=${(e) => player.seek(Number(e.currentTarget.value))} />
+      <canvas ref=${canvasRef} class="roll" aria-hidden="true"></canvas>
+    </div>`;
+}
+
 // ---------- Fretboard ----------
 
 const INLAYS = [3, 5, 7, 9, 15, 17, 19, 21];
 
-function Fretboard({ courses, frets, active, activePcs, anyOctave, showScale, scalePcs, root, target, doubled, nameOf, ariaLabel }) {
+function Fretboard({ courses, frets, active, activePcs, anyOctave, showScale, scalePcs, root, targets, doubled, nameOf, ariaLabel }) {
   const PADL = 44, W = 920, TOP = 22;
   const gap = doubled ? 34 : 28;
   const norm = 1 - Math.pow(2, -frets / 12);
@@ -143,7 +220,7 @@ function Fretboard({ courses, frets, active, activePcs, anyOctave, showScale, sc
       const p0 = pitches[0];
       const pcv = T.pc(p0);
       const played = anyOctave ? activePcs.includes(pcv) : pitches.some((p) => active[p]);
-      const isTarget = target != null && (anyOctave ? T.pc(target) === pcv : pitches.includes(target));
+      const isTarget = targets.some((n) => (anyOctave ? T.pc(n) === pcv : pitches.includes(n)));
       const inScale = showScale && scalePcs.includes(pcv);
       if (!played && !isTarget && !inScale) continue;
       const kind = played ? 'played' : inScale ? (pcv === root ? 'root' : 'scale') : 'ghost';
@@ -202,6 +279,19 @@ function App() {
   const [selectedInput, setSelectedInput] = useState('all');
   const accessRef = useRef(null);
 
+  // The song player lives outside Preact state; it asks for a render when something visible changes.
+  const [, renderSong] = useState(0);
+  const rollFrame = useRef(null);
+  const [player] = useState(() => createPlayer({
+    onChange: () => renderSong((n) => n + 1),
+    onFrame: () => rollFrame.current?.(),
+  }));
+  const song = player.state;
+  const [songName, setSongName] = useState('');
+  const [songError, setSongError] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  const fileRef = useRef(null);
+
   const t = STRINGS[lang];
   const scaleDef = T.SCALES[scale];
   const scalePcs = useMemo(() => T.scalePcs(root, scale), [root, scale]);
@@ -211,6 +301,8 @@ function App() {
   const activePcs = [...new Set(activeList.map(T.pc))];
   const done = practice && step >= sequence.length;
   const target = practice && !done ? sequence[step] : null;
+  const targets = target != null ? [target] : song.song && !practice ? song.targets : [];
+  const targetPcs = targets.map(T.pc);
   const inst = T.INSTRUMENTS[instrument];
   const tuning = inst.tunings[tunings[instrument]];
   const scaleOptions = Object.entries(T.SCALES).filter(([, s]) => s.family === family).map(([value, s]) => ({ value, label: s.label[lang] }));
@@ -236,7 +328,8 @@ function App() {
 
   const reset = () => { live.current.step = 0; setStep(0); setMisses(0); setLastResult(null); };
   useEffect(reset, [root, scale, practice]);
-  useEffect(() => { document.documentElement.classList.toggle('night', night); }, [night]);
+  // Before effects run, so the song roll picks up the new colours.
+  useLayoutEffect(() => { document.documentElement.classList.toggle('night', night); }, [night]);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const switchLang = (next) => {
     setLangInUrl(next);
@@ -247,12 +340,72 @@ function App() {
     if (T.SCALES[scale].family !== f) setScale(firstOf(f));
   };
 
+  // --- Song practice ---
+  // Show the typing range and all of the practised part, in whole octaves.
+  const [viewLow, viewHigh] = useMemo(() => {
+    let lo = pianoLow, hi = pianoLow + 36;
+    song.partNotes.forEach(({ m }) => { lo = Math.min(lo, m); hi = Math.max(hi, m); });
+    return [Math.floor(lo / 12) * 12, Math.min(Math.ceil(hi / 12) * 12, 127)];
+  }, [pianoLow, song.partNotes]);
+  // Put the part's lowest note in the octave that the computer keyboard plays.
+  const showPart = () => {
+    const lowest = song.partNotes.reduce((min, n) => Math.min(min, n.m), 127);
+    setPianoLow(clampLow(Math.floor(lowest / 12) * 12 - 12));
+  };
+  async function openSong(file) {
+    if (!file) return;
+    try {
+      player.load(parseMidi(await file.arrayBuffer()));
+      setSongName(file.name.replace(/\.(midi?|kar)$/i, ''));
+      setSongError(false);
+      setPractice(false);
+      showPart();
+    } catch (err) {
+      console.warn('Could not open MIDI file:', err);
+      setSongError(true);
+    }
+  }
+  const toggleSong = () => {
+    if (song.running) { player.pause(); return; }
+    setPractice(false);
+    setPlaying(false);
+    player.play();
+  };
+  const changePractice = (on) => { if (on) player.pause(); setPractice(on); };
+  const partOptions = song.song
+    ? [...song.song.parts.map((p, i) => ({ value: p.id, label: `${p.name || t.partName(i + 1)} · ${t.noteCount(p.count)}` })),
+      ...(song.song.parts.length > 1 ? [{ value: 'all', label: t.allParts }] : [])]
+    : [];
+  const openSongRef = useRef(null);
+  openSongRef.current = openSong;
+  useEffect(() => {
+    const hasFile = (e) => e.dataTransfer?.types.includes('Files');
+    const over = (e) => { if (hasFile(e)) { e.preventDefault(); setDropping(true); } };
+    const leave = (e) => { if (!e.relatedTarget) setDropping(false); };
+    const drop = (e) => {
+      if (!hasFile(e)) return;
+      e.preventDefault();
+      setDropping(false);
+      openSongRef.current(e.dataTransfer.files[0]);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+      player.pause();
+    };
+  }, []);
+
   // fromPlayback: notes from the scale player never count towards practice.
   function noteOn(m, vel = 100, fromPlayback = false) {
     setActive((a) => ({ ...a, [m]: vel }));
     const L = live.current;
     Synth.noteOn(m, vel);
-    if (!fromPlayback && L.practice && L.step < L.sequence.length) {
+    if (!fromPlayback && player.state.running) player.press(m, L.anyOctave);
+    else if (!fromPlayback && L.practice && L.step < L.sequence.length) {
       const tgt = L.sequence[L.step];
       if (L.anyOctave ? T.pc(m) === T.pc(tgt) : m === tgt) {
         L.step += 1; setStep(L.step); setLastResult('hit');
@@ -332,7 +485,7 @@ function App() {
   // --- Computer keyboard ---
   useEffect(() => {
     const held = new Map();
-    const typing = (e) => /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+    const typing = (e) => e.target.matches?.('input:not([type=checkbox]):not([type=range]), textarea, select');
     const keydown = (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e)) return;
       const k = e.key.toLowerCase();
@@ -368,7 +521,7 @@ function App() {
     : [];
 
   return html`
-    <div class="page">
+    <div class=${'page' + (dropping ? ' dropping' : '')}>
       <header class="masthead">
         <div class="topbar">
           <span class="wordmark">Seikilos</span>
@@ -417,16 +570,16 @@ function App() {
               </div>
               <button type="button" class=${'btn icon' + (playing ? ' on' : '')} aria-pressed=${playing}
                       aria-label=${playing ? t.stopScale : t.listen} title=${playing ? t.stopScale : t.listen}
-                      onClick=${() => setPlaying(!playing)}>${playing ? html`<${StopIcon} />` : html`<${PlayIcon} />`}</button>
+                      onClick=${() => { player.pause(); setPlaying(!playing); }}>${playing ? html`<${StopIcon} />` : html`<${PlayIcon} />`}</button>
             </div>
             <ol class="degrees">
               ${scaleDef.steps.map((s, i) => {
                 const p = (root + s) % 12;
-                const c = ['degree', p === root && 'isroot', activePcs.includes(p) && 'held', target != null && T.pc(target) === p && 'next'].filter(Boolean).join(' ');
+                const c = ['degree', p === root && 'isroot', activePcs.includes(p) && 'held', targetPcs.includes(p) && 'next'].filter(Boolean).join(' ');
                 return html`<li class=${c} key=${p}><span class="degree-note">${T.localize(spelling[p].name, lang)}</span><span class="degree-num">${scaleDef.degrees[i]}</span></li>`;
               })}
             </ol>
-            <${Toggle} label=${t.practice} hint=${t.practiceTip} checked=${practice} onChange=${setPractice} />
+            <${Toggle} label=${t.practice} hint=${t.practiceTip} checked=${practice} onChange=${changePractice} />
             ${practice && html`
               <div class="practice">
                 ${!done ? html`
@@ -445,6 +598,49 @@ function App() {
         </section>
       </div>
 
+      <section class="panel song-panel">
+        <h2>${t.song}</h2>
+        <div class="stack">
+          <input ref=${fileRef} type="file" accept=".mid,.midi,.kar,audio/midi,audio/x-midi" hidden
+                 onChange=${(e) => { openSong(e.currentTarget.files[0]); e.currentTarget.value = ''; }} />
+          <div class="row tight">
+            ${song.song
+              ? html`<span class="song-name" title=${songName}>${songName}</span>`
+              : html`<p class="fine grow">${t.songIntro}</p>`}
+            <button type="button" class="btn" onClick=${() => fileRef.current.click()}>${t.openSong}</button>
+            ${song.song && html`<button type="button" class="btn icon" aria-label=${t.closeSong} title=${t.closeSong} onClick=${player.unload}>×</button>`}
+          </div>
+          ${songError && html`<p class="notice" role="alert">${t.songError}</p>`}
+          ${song.song && html`
+            <div class="row end wrap">
+              <div class="w-part">
+                <${Select} label=${t.part} value=${song.part} options=${partOptions} onChange=${(v) => { player.setPart(v); showPart(); }} />
+              </div>
+              <div class="w-speed">
+                <${Select} label=${t.speed} value=${String(song.speed)} onChange=${(v) => player.setSpeed(Number(v))}
+                           options=${[0.25, 0.5, 0.75, 1, 1.25].map((v) => ({ value: String(v), label: `${v * 100}%` }))} />
+              </div>
+              <${Segmented} label=${t.songMode} value=${song.mode} onChange=${player.setMode}
+                            options=${[{ value: 'wait', label: t.waitMode }, { value: 'time', label: t.timeMode }]} />
+              ${song.mode === 'time' && html`<${Toggle} label=${t.hearPart} checked=${song.hearPart} onChange=${player.setHearPart} />`}
+            </div>
+            <div class="practice-line song-line">
+              <button type="button" class=${'btn icon' + (song.running ? ' on' : '')}
+                      aria-label=${song.running ? t.pauseSong : t.playSong} title=${song.running ? t.pauseSong : t.playSong}
+                      onClick=${toggleSong}>${song.running ? html`<${PauseIcon} />` : html`<${PlayIcon} />`}</button>
+              <button type="button" class="btn icon" aria-label=${t.restart} title=${t.restart}
+                      onClick=${() => player.seek(song.start)}><${RestartIcon} /></button>
+              ${song.finished
+                ? html`<span class="practice-done">Όπα!</span>`
+                : song.mode === 'wait' && !practice && targets.length > 0 && html`
+                  <span class="practice-next">${t.play} <strong>${targets.map((m) => nameOf(m)).join(' ')}</strong></span>`}
+              ${song.last === 'hit' && html`<span class="chip good" aria-label=${t.hit}>✓</span>`}
+              ${song.last === 'miss' && html`<span class="chip bad" aria-label=${t.miss}>✕</span>`}
+              <span class="fine">✓ ${song.hits} / ${song.partNotes.length}${song.misses ? html` · <span class="miss-count">✕ ${song.misses}</span>` : ''}</span>
+            </div>`}
+        </div>
+      </section>
+
       <section class="panel">
         <div class="panel-head">
           <h2 title=${t.keysTip}>${t.keyboard}</h2>
@@ -461,7 +657,9 @@ function App() {
             <button type="button" class="btn icon" aria-label=${t.octaveUp} onClick=${() => setPianoLow((v) => clampLow(v + 12))}>›</button>
           </div>
         </div>
-        <${Piano} low=${pianoLow} high=${pianoLow + 36} active=${active} scalePcs=${scalePcs} root=${root} target=${target}
+        ${song.song && html`
+          <${SongRoll} player=${player} frameRef=${rollFrame} low=${viewLow} high=${viewHigh} ariaLabel=${t.position} />`}
+        <${Piano} low=${viewLow} high=${viewHigh} active=${active} scalePcs=${scalePcs} root=${root} targets=${targets}
                   keyLabels=${keyLabels} nameOf=${nameOf} ariaLabel=${t.pianoAria}
                   onPress=${(m) => { Synth.ensure(); noteOn(m, 96); }} onRelease=${noteOff} />
       </section>
@@ -485,7 +683,7 @@ function App() {
           <div class="fret-scroll">
             <${Fretboard} courses=${tuning.courses} frets=${inst.frets} active=${active} activePcs=${activePcs}
                           anyOctave=${anyOctave} showScale=${showScale} scalePcs=${scalePcs} root=${root}
-                          target=${target} doubled=${tuning.courses.some((c) => c.length > 1)} nameOf=${nameOf}
+                          targets=${targets} doubled=${tuning.courses.some((c) => c.length > 1)} nameOf=${nameOf}
                           ariaLabel=${t.fretboard} />
           </div>
           <div class="legend">

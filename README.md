@@ -31,6 +31,7 @@ Asset paths are relative (`base: './'` in `vite.config.js`), so the build also w
 - MIDI input from any connected device, or all of them at once. The sustain pedal works for the built-in synth.
 - Greek dromoi (Ousak, Kiourdi, Hijaz, Hijazkar, Pireotikos, Nikriz, Niavent, Sabah, Karsigar, Houzam) and Western scales (major, minor, modes, pentatonics, blues), in any key, spelled with one letter per degree. Dromoi are shown in equal temperament. The page opens on Ousak on D.
 - Guided practice: play one octave up and back down. The next note is ringed in olive on the keys and on the fretboard.
+- Song practice: open a `.mid` file, or drop one on the page, and pick the part you want to play. Its notes fall onto the keys, and the ones to play are ringed on the keys and the fretboard. **Wait for me** holds the song at each note or chord until you play it, while the other parts accompany you. **In time** runs at a steady tempo and counts what you hit. You can slow it down to 25% and drag the slider to any point. Turn on **Any octave** if the song lies outside your instrument's range. Files stay in the browser, and drum tracks are skipped.
 - Fretboards for tetrachordo bouzouki (C F A D, or Irish G D A D / G D A E), guitar (standard or drop D), mandolin (G D A E), and trichordo / tsouras / baglamas (D A D, with the baglamas an octave higher). Octave courses are drawn as string pairs. The page opens on the tetrachordo.
 - No MIDI keyboard? Click the keys, or type `A W S E D F T G Y H U J K`. `Z` and `X` shift the octave.
 
@@ -43,6 +44,8 @@ Asset paths are relative (`base: './'` in `vite.config.js`), so the build also w
 - `app.css`: the styling, a minimalist mid-century ouzeri look with whitewash, shutter blue, terracotta and olive, menu-card panels and a Greek key border. There's also an evening theme.
 - `theory.js`: note names, scale spelling, scales, dromoi and tunings, with Greek and English labels.
 - `i18n.js`: interface text in Greek and English, and the `?lang=` URL handling.
+- `midifile.js`: reads Standard MIDI Files into notes and parts.
+- `player.js`: the song practice engine (position, accompaniment, checking what you play).
 - `audio.js`: a minimal Web Audio synth.
 
 Dependencies come from npm through `package.json`: `preact`, `htm`, and the fonts `@fontsource/gfs-didot` (headings) and `@fontsource/commissioner` (text), both with Greek. `node_modules/` and `dist/` are git-ignored.

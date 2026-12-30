@@ -2,7 +2,7 @@
 const Synth = (function () {
   let ctx = null;
   let master = null;
-  const voices = new Map(); // midi -> { osc, gain }
+  const voices = new Map(); // key -> { osc, gain }; the key is the MIDI pitch unless the caller gives its own
   const sustained = new Set();
   let sustain = false;
 
@@ -11,7 +11,8 @@ const Synth = (function () {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
       master = ctx.createGain();
       master.gain.value = 0.25;
-      master.connect(ctx.destination);
+      // Songs can stack many notes; the compressor keeps them from clipping.
+      master.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
     }
     if (ctx.state === 'suspended') ctx.resume();
     return ctx;
@@ -19,9 +20,9 @@ const Synth = (function () {
 
   const freq = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
 
-  function noteOn(midi, velocity = 100) {
+  function noteOn(midi, velocity = 100, key = midi) {
     ensure();
-    stop(midi, 0.01);
+    stop(key, 0.01);
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
@@ -41,12 +42,12 @@ const Synth = (function () {
     gain.connect(master);
     osc.start(t);
     osc2.start(t);
-    voices.set(midi, { osc, osc2, gain });
-    sustained.delete(midi);
+    voices.set(key, { osc, osc2, gain });
+    sustained.delete(key);
   }
 
-  function stop(midi, release = 0.25) {
-    const v = voices.get(midi);
+  function stop(key, release = 0.25) {
+    const v = voices.get(key);
     if (!v) return;
     const t = ctx.currentTime;
     v.gain.gain.cancelScheduledValues(t);
@@ -54,7 +55,7 @@ const Synth = (function () {
     v.gain.gain.exponentialRampToValueAtTime(0.0001, t + release);
     v.osc.stop(t + release + 0.02);
     v.osc2.stop(t + release + 0.02);
-    voices.delete(midi);
+    voices.delete(key);
   }
 
   function noteOff(midi) {
@@ -70,7 +71,7 @@ const Synth = (function () {
 
   function allOff() { [...voices.keys()].forEach((m) => stop(m, 0.05)); sustained.clear(); }
 
-  return { ensure, noteOn, noteOff, setSustain, allOff };
+  return { ensure, noteOn, noteOff, stop, setSustain, allOff };
 })();
 
 export default Synth;
