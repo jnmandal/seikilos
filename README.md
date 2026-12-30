@@ -1,0 +1,39 @@
+# Seikilos
+
+Seikilos is a small web app for practising scales on a MIDI keyboard. It shows each note on the keyboard and on the fretboard of a tetrachordo or trichordo bouzouki, tsouras, baglamas, guitar or mandolin.
+
+It takes its name from the Seikilos epitaph, the oldest complete musical composition that survives, carved on a marble column in the 1st or 2nd century AD.
+
+## Run
+
+Needs Node and Yarn.
+
+```sh
+yarn install
+yarn dev --port 8765
+```
+
+Then open http://localhost:8765 in Chrome, Edge or Firefox. Safari does not support Web MIDI. Click **Connect MIDI** and allow access.
+
+`yarn build` writes a static copy to `dist/`, and `yarn preview` serves it.
+
+## Features
+
+- Greek by default. Add `?lang=en` to the URL for English, or use the language link next to the day/evening switch, which updates the URL. In Greek, notes use solfège names (Ντο, Ρε, Μι…).
+- MIDI input from any connected device, or all of them at once. The sustain pedal works for the built-in synth.
+- Greek dromoi (Ousak, Kiourdi, Hijaz, Hijazkar, Pireotikos, Nikriz, Niavent, Sabah, Karsigar, Houzam) and Western scales (major, minor, modes, pentatonics, blues), in any key, spelled with one letter per degree. Dromoi are shown in equal temperament. The page opens on Ousak on D.
+- Guided practice: play one octave up and back down. The next note is ringed in olive on the keys and on the fretboard.
+- Fretboards for tetrachordo bouzouki (C F A D, or Irish G D A D / G D A E), guitar (standard or drop D), mandolin (G D A E), and trichordo / tsouras / baglamas (D A D, with the baglamas an octave higher). Octave courses are drawn as string pairs. The page opens on the tetrachordo.
+- No MIDI keyboard? Click the keys, or type `A W S E D F T G Y H U J K`. `Z` and `X` shift the octave.
+
+## Files
+
+- `public/favicon.svg`: the lyre icon.
+- `index.html`: the page shell. Vite serves it and bundles `app.js`.
+- `app.js`: the UI, written in [Preact](https://preactjs.com) with [htm](https://github.com/developit/htm) templates.
+- `app.css`: the styling, a minimalist mid-century ouzeri look with whitewash, shutter blue, terracotta and olive, menu-card panels and a Greek key border. There's also an evening theme.
+- `theory.js`: note names, scale spelling, scales, dromoi and tunings, with Greek and English labels.
+- `i18n.js`: interface text in Greek and English, and the `?lang=` URL handling.
+- `audio.js`: a minimal Web Audio synth.
+
+Dependencies come from npm through `package.json`: `preact`, `htm`, and the fonts `@fontsource/gfs-didot` (headings) and `@fontsource/commissioner` (text), both with Greek. `node_modules/` and `dist/` are git-ignored.

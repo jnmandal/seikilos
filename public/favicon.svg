@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Seikilos lyre</title>
+  <rect width="64" height="64" rx="14" fill="#f3ebdb"/>
+  <!-- strings -->
+  <g stroke="#1f2a33" stroke-width="1.6" stroke-linecap="round">
+    <line x1="26" y1="21" x2="26" y2="45"/>
+    <line x1="30" y1="21" x2="30" y2="45"/>
+    <line x1="34" y1="21" x2="34" y2="45"/>
+    <line x1="38" y1="21" x2="38" y2="45"/>
+  </g>
+  <!-- arms curling out like horns -->
+  <g fill="none" stroke="#1e4f7c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 47 C13 40 12 27 17 17 C19 13 16 9 12 10"/>
+    <path d="M42 47 C51 40 52 27 47 17 C45 13 48 9 52 10"/>
+    <!-- yoke -->
+    <line x1="15" y1="20" x2="49" y2="20"/>
+  </g>
+  <!-- tortoise-shell sound box -->
+  <path d="M17 44 H47 Q47 56 32 56 Q17 56 17 44 Z" fill="#b5502c"/>
+  <line x1="23" y1="47.5" x2="41" y2="47.5" stroke="#f3ebdb" stroke-width="1.6" stroke-linecap="round"/>
+</svg>
