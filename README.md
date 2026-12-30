@@ -17,6 +17,14 @@ Then open http://localhost:8765 in Chrome, Edge or Firefox. Safari does not supp
 
 `yarn build` writes a static copy to `dist/`, and `yarn preview` serves it.
 
+## Deploy
+
+Every push to `main` builds the site and publishes it to GitHub Pages at https://jnmandal.github.io/seikilos/, using `.github/workflows/deploy.yml`. You can also run the workflow by hand from the Actions tab.
+
+One-time setup: in the repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
+
+Asset paths are relative (`base: './'` in `vite.config.js`), so the build also works from any other folder or host.
+
 ## Features
 
 - Greek by default. Add `?lang=en` to the URL for English, or use the language link next to the day/evening switch, which updates the URL. In Greek, notes use solfège names (Ντο, Ρε, Μι…).
@@ -29,6 +37,7 @@ Then open http://localhost:8765 in Chrome, Edge or Firefox. Safari does not supp
 ## Files
 
 - `public/favicon.svg`: the lyre icon.
+- `vite.config.js` and `.github/workflows/deploy.yml`: the build and Pages deploy.
 - `index.html`: the page shell. Vite serves it and bundles `app.js`.
 - `app.js`: the UI, written in [Preact](https://preactjs.com) with [htm](https://github.com/developit/htm) templates.
 - `app.css`: the styling, a minimalist mid-century ouzeri look with whitewash, shutter blue, terracotta and olive, menu-card panels and a Greek key border. There's also an evening theme.
