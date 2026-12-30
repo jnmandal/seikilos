@@ -255,6 +255,12 @@ function Fretboard({ courses, frets, active, activePcs, anyOctave, showScale, sc
 // ---------- App ----------
 
 const KEYMAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ';': 16 };
+// The sound that goes with each fretboard and tuning.
+const soundOf = (instrument, tuning) => {
+  if (instrument === 'tetrachordo') return tuning === 'cfad' ? 'bouzouki' : 'irish';
+  if (instrument === 'trichordo') return tuning === 'baglamas' ? 'baglamas' : 'bouzouki';
+  return instrument;
+};
 const clampLow = (v) => Math.min(84, Math.max(24, v));
 const firstOf = (family) => Object.keys(T.SCALES).find((k) => T.SCALES[k].family === family);
 
@@ -265,6 +271,7 @@ function App() {
   const [scale, setScale] = useState(() => firstOf('greek'));
   const [instrument, setInstrument] = useState(() => Object.keys(T.INSTRUMENTS)[0]);
   const [tunings, setTunings] = useState(() => Object.fromEntries(Object.entries(T.INSTRUMENTS).map(([k, v]) => [k, Object.keys(v.tunings)[0]])));
+  const [sound, setSound] = useState('auto');
   const [showScale, setShowScale] = useState(true);
   const [anyOctave, setAnyOctave] = useState(false);
   const [keyLabels, setKeyLabels] = useState(true);
@@ -331,6 +338,8 @@ function App() {
   // Before effects run, so the song roll picks up the new colours.
   useLayoutEffect(() => { document.documentElement.classList.toggle('night', night); }, [night]);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  const soundName = sound === 'auto' ? soundOf(instrument, tunings[instrument]) : sound;
+  useLayoutEffect(() => { Synth.setSound(soundName); }, [soundName]);
   const switchLang = (next) => {
     setLangInUrl(next);
     setLang(next);
@@ -552,6 +561,9 @@ function App() {
             </div>
             ${midi.status === 'unsupported' && html`<p class="notice">${t.unsupported}</p>`}
             ${midi.status === 'denied' && html`<p class="notice">${t.denied}${midi.error}</p>`}
+            <${Select} label=${t.sound} value=${sound} note=${t.soundTip}
+                       options=${Object.entries(t.sounds).map(([value, label]) => ({ value, label }))}
+                       onChange=${(v) => { setSound(v); document.activeElement?.blur(); /* so the letter keys play right away */ }} />
             <${Toggle} label=${t.keyLabels} checked=${keyLabels} onChange=${setKeyLabels} />
           </div>
         </section>

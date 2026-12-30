@@ -37,6 +37,12 @@ export const STRINGS = {
     unsupported: 'Αυτός ο browser δεν υποστηρίζει Web MIDI. Χρησιμοποιήστε Chrome, Edge ή Firefox. Τα πλήκτρα στην οθόνη και το πληκτρολόγιο του υπολογιστή λειτουργούν κανονικά.',
     denied: 'Η άδεια για MIDI απορρίφθηκε: ',
     keyLabels: 'Ονόματα πλήκτρων',
+    sound: 'Ήχος',
+    soundTip: 'Ο ήχος κάθε οργάνου υπολογίζεται στον browser, χορδή προς χορδή. Δεν είναι ηχογράφηση.',
+    sounds: {
+      auto: 'Όπως η ταστιέρα', bouzouki: 'Μπουζούκι', irish: 'Ιρλανδικό μπουζούκι', baglamas: 'Μπαγλαμάς',
+      guitar: 'Κιθάρα', mandolin: 'Μαντολίνο', piano: 'Πιάνο', synth: 'Απλό συνθεσάιζερ',
+    },
 
     scale: 'Κλίμακα',
     family: 'Οικογένεια κλιμάκων',
@@ -110,6 +116,12 @@ export const STRINGS = {
     unsupported: 'This browser has no Web MIDI. Use Chrome, Edge or Firefox. The on-screen keys and computer keyboard still work.',
     denied: 'MIDI permission was refused: ',
     keyLabels: 'Key names',
+    sound: 'Sound',
+    soundTip: 'Each instrument is computed in the browser, string by string. It is not a recording.',
+    sounds: {
+      auto: 'Same as fretboard', bouzouki: 'Bouzouki', irish: 'Irish bouzouki', baglamas: 'Baglamas',
+      guitar: 'Guitar', mandolin: 'Mandolin', piano: 'Piano', synth: 'Simple synth',
+    },
 
     scale: 'Scale',
     family: 'Scale family',
