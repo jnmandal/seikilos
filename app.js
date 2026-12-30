@@ -131,9 +131,60 @@ function Piano({ low, high, active, scalePcs, root, targets, keyLabels, nameOf, 
 
 const ROLL_MS = 3000; // how much of the song is visible
 
-function SongRoll({ player, frameRef, low, high, ariaLabel }) {
+// Bouzouki hero: a hit note shakes on the spot, then flies off spinning in a shower of sparks.
+const SHAKE_MS = 170, FLY_MS = 650, SPARK_MS = 480;
+const FLYING_MAX = 90; // long notes are shortened so they can tumble inside the roll
+
+function launch(x, bottom, w, h) {
+  const height = Math.min(h, FLYING_MAX);
+  return {
+    born: performance.now(), x: x + w / 2, y: bottom - height / 2, bottom, w, h: height,
+    drift: (Math.random() - 0.5) * 260,
+    spin: (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4),
+    sparks: Array.from({ length: 16 }, () => {
+      const angle = -Math.PI * (0.1 + 0.8 * Math.random()), speed = 110 + Math.random() * 210;
+      return { vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, size: 2 + Math.random() * 2.5 };
+    }),
+  };
+}
+
+// Draws one effect at its current age; returns false once it's over.
+function drawLaunch(g, fx, now, color) {
+  const age = now - fx.born;
+  if (age > SHAKE_MS + FLY_MS) return false;
+  const fly = Math.max(0, age - SHAKE_MS) / 1000;
+  const k = (fly * 1000) / FLY_MS;
+  const shake = fly ? 0 : Math.sin(age * 0.16) * 5 * (0.4 + age / SHAKE_MS);
+
+  g.save();
+  g.globalAlpha = 1 - k * k;
+  g.translate(fx.x + shake + fx.drift * fly, fx.y - 160 * fly - 420 * fly * fly);
+  g.rotate(shake * 0.015 + fx.spin * fly);
+  g.scale(1 + 0.25 * k, 1 + 0.25 * k);
+  g.shadowColor = color.glow;
+  g.shadowBlur = 16;
+  g.fillStyle = color.block;
+  g.fillRect(-fx.w / 2, -fx.h / 2, fx.w, fx.h);
+  g.restore();
+
+  if (age < SPARK_MS) {
+    const s = age / 1000;
+    g.save();
+    g.globalAlpha = 1 - age / SPARK_MS;
+    fx.sparks.forEach((p, i) => {
+      g.fillStyle = i % 2 ? color.glow : color.spark;
+      g.fillRect(fx.x + p.vx * s - p.size / 2, fx.bottom + p.vy * s + 260 * s * s - p.size / 2, p.size, p.size);
+    });
+    g.restore();
+  }
+  return true;
+}
+
+function SongRoll({ player, frameRef, hitRef, hero, low, high, ariaLabel }) {
   const canvasRef = useRef(null);
   const seekRef = useRef(null);
+  const effects = useRef([]);
+  const effectFrame = useRef(0);
   const keys = useMemo(() => {
     const { whites, blacks, width } = keyLayout(low, high);
     const at = new Map();
@@ -168,6 +219,7 @@ function SongRoll({ player, frameRef, low, high, ariaLabel }) {
         if (n.on > s.pos + ROLL_MS) break;
         const key = keys.at.get(n.m);
         if (n.off < s.pos || !key || mine(n) !== own) continue;
+        if (hero && n.result === 'hit') continue; // it has flown away
         const bottom = H - (n.on - s.pos) * ky;
         const height = Math.max((n.off - n.on) * ky - 2, 3);
         g.fillStyle = own ? fills[n.result || 'mine'] : color('--rule');
@@ -176,7 +228,26 @@ function SongRoll({ player, frameRef, low, high, ariaLabel }) {
     };
     paint(false);
     paint(true);
+
+    const now = performance.now();
+    const colors = { block: color('--olive'), glow: color('--terracotta'), spark: color('--brass') };
+    effects.current = effects.current.filter((fx) => drawLaunch(g, fx, now, colors));
+    // The player only sends frames while the song runs; let the last notes finish their flight.
+    cancelAnimationFrame(effectFrame.current);
+    if (effects.current.length && !s.running) effectFrame.current = requestAnimationFrame(() => frameRef.current?.());
   };
+  hitRef.current = (notes) => {
+    const canvas = canvasRef.current;
+    if (!hero || !canvas) return;
+    const kx = canvas.clientWidth / keys.width, H = canvas.clientHeight, ky = H / ROLL_MS;
+    notes.forEach((n) => {
+      const key = keys.at.get(n.m);
+      if (!key) return;
+      const bottom = Math.min(H, H - (n.on - player.state.pos) * ky);
+      effects.current.push(launch(key.x * kx, bottom, key.w * kx, Math.max((n.off - n.on) * ky - 2, 8)));
+    });
+  };
+  useEffect(() => { if (!hero) effects.current = []; }, [hero]);
   const frame = () => {
     draw();
     if (seekRef.current) seekRef.current.value = player.state.pos;
@@ -186,7 +257,12 @@ function SongRoll({ player, frameRef, low, high, ariaLabel }) {
   useEffect(() => {
     const observer = new ResizeObserver(() => frameRef.current?.());
     observer.observe(canvasRef.current);
-    return () => { observer.disconnect(); frameRef.current = null; };
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(effectFrame.current);
+      frameRef.current = null;
+      hitRef.current = null;
+    };
   }, []);
 
   return html`
@@ -289,9 +365,12 @@ function App() {
   // The song player lives outside Preact state; it asks for a render when something visible changes.
   const [, renderSong] = useState(0);
   const rollFrame = useRef(null);
+  const rollHit = useRef(null);
+  const [hero, setHero] = useState(false);
   const [player] = useState(() => createPlayer({
     onChange: () => renderSong((n) => n + 1),
     onFrame: () => rollFrame.current?.(),
+    onHit: (notes) => rollHit.current?.(notes),
   }));
   const song = player.state;
   const [songName, setSongName] = useState('');
@@ -635,6 +714,7 @@ function App() {
               <${Segmented} label=${t.songMode} value=${song.mode} onChange=${player.setMode}
                             options=${[{ value: 'wait', label: t.waitMode }, { value: 'time', label: t.timeMode }]} />
               ${song.mode === 'time' && html`<${Toggle} label=${t.hearPart} checked=${song.hearPart} onChange=${player.setHearPart} />`}
+              <${Toggle} label="Bouzouki hero" hint=${t.heroTip} checked=${hero} onChange=${setHero} />
             </div>
             <div class="practice-line song-line">
               <button type="button" class=${'btn icon' + (song.running ? ' on' : '')}
@@ -670,7 +750,7 @@ function App() {
           </div>
         </div>
         ${song.song && html`
-          <${SongRoll} player=${player} frameRef=${rollFrame} low=${viewLow} high=${viewHigh} ariaLabel=${t.position} />`}
+          <${SongRoll} player=${player} frameRef=${rollFrame} hitRef=${rollHit} hero=${hero} low=${viewLow} high=${viewHigh} ariaLabel=${t.position} />`}
         <${Piano} low=${viewLow} high=${viewHigh} active=${active} scalePcs=${scalePcs} root=${root} targets=${targets}
                   keyLabels=${keyLabels} nameOf=${nameOf} ariaLabel=${t.pianoAria}
                   onPress=${(m) => { Synth.ensure(); noteOn(m, 96); }} onRelease=${noteOff} />

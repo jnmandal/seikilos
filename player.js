@@ -15,7 +15,7 @@ const RING_OUT_MS = 600;  // how long the backing rings on while the song is wai
 const voice = (m) => `song:${m}`;
 const firstFrom = (list, ms) => { const i = list.findIndex((x) => x.on >= ms); return i < 0 ? list.length : i; };
 
-export function createPlayer({ onChange = () => {}, onFrame = () => {} } = {}) {
+export function createPlayer({ onChange = () => {}, onFrame = () => {}, onHit = () => {} } = {}) {
   const s = {
     song: null, part: 'all', mode: 'wait', speed: 1, hearPart: true,
     running: false, finished: false,
@@ -152,6 +152,7 @@ export function createPlayer({ onChange = () => {}, onFrame = () => {} } = {}) {
       matched.forEach((n) => { n.result = 'hit'; });
       s.hits += matched.length;
       s.last = 'hit';
+      onHit(matched); // before the song moves on, so the notes are still where they were hit
       if (s.mode === 'wait' && s.steps[s.step].notes.every((n) => n.result)) {
         if (s.pos < s.steps[s.step].on) advance(s.steps[s.step].on, true); // played ahead: catch up
         s.step += 1;

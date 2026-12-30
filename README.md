@@ -33,6 +33,7 @@ Asset paths are relative (`base: './'` in `vite.config.js`), so the build also w
 - Guided practice: play one octave up and back down. The next note is ringed in olive on the keys and on the fretboard.
 - Song practice: open a `.mid` file, or drop one on the page, and pick the part you want to play. Its notes fall onto the keys, and the ones to play are ringed on the keys and the fretboard. **Wait for me** holds the song at each note or chord until you play it, while the other parts accompany you. **In time** runs at a steady tempo and counts what you hit. You can slow it down to 25% and drag the slider to any point. Turn on **Any octave** if the song lies outside your instrument's range. Files stay in the browser, and drum tracks are skipped.
 - Fretboards for tetrachordo bouzouki (C F A D, or Irish G D A D / G D A E), guitar (standard or drop D), mandolin (G D A E), and trichordo / tsouras / baglamas (D A D, with the baglamas an octave higher). Octave courses are drawn as string pairs. The page opens on the tetrachordo.
+- Bouzouki hero: turn it on in the Song panel and the notes you hit shake, then fly away in a shower of sparks.
 - Instrument sounds: bouzouki, Irish bouzouki, baglamas, guitar, mandolin, piano, or a simple synth. By default the sound follows the fretboard. They are modelled in the browser rather than recorded, down to the paired strings and the octave courses.
 - No MIDI keyboard? Click the keys, or type `A W S E D F T G Y H U J K`. `Z` and `X` shift the octave.
 
