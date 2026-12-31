@@ -1,5 +1,5 @@
 import { h, render } from 'preact';
-import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'preact/hooks';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useId } from 'preact/hooks';
 import htm from 'htm';
 import T from './theory.js';
 import Synth from './audio.js';
@@ -20,27 +20,74 @@ const html = htm.bind(h);
 
 // ---------- Small UI pieces ----------
 
-function Select({ label, value, options, onChange, note, disabled }) {
+// A small "?" that explains the control next to it: hover with a mouse, tap or press Enter otherwise.
+function Tip({ text, label }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef(null);
+  const bubble = useRef(null);
+  const pointer = useRef('');
+  const id = useId();
+
+  // Place the bubble under the button, kept inside the window; above it if there's no room.
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const at = button.current.getBoundingClientRect();
+    const el = bubble.current;
+    const left = Math.min(at.left + at.width / 2 - el.offsetWidth / 2, document.documentElement.clientWidth - el.offsetWidth - 12);
+    const below = at.bottom + 8;
+    el.style.left = `${Math.max(12, left)}px`;
+    el.style.top = `${below + el.offsetHeight > window.innerHeight - 8 ? at.top - el.offsetHeight - 8 : below}px`;
+    const close = () => setOpen(false);
+    const outside = (e) => { if (!button.current.contains(e.target)) close(); };
+    const escape = (e) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('pointerdown', outside);
+    window.addEventListener('keydown', escape);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('keydown', escape);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [open, text]);
+
+  const mouse = (e) => e.pointerType === 'mouse';
   return html`
-    <label class="field" title=${note || undefined}>
-      <span class=${'field-label' + (note ? ' has-tip' : '')}>${label}</span>
+    <span class="tip">
+      <button ref=${button} type="button" class="tip-btn" aria-label=${label} aria-expanded=${open} aria-describedby=${open ? id : undefined}
+              onPointerEnter=${(e) => { if (mouse(e)) setOpen(true); }} onPointerLeave=${(e) => { if (mouse(e)) setOpen(false); }}
+              onPointerDown=${(e) => { pointer.current = e.pointerType; }} onBlur=${() => setOpen(false)}
+              onClick=${() => { const byMouse = pointer.current === 'mouse'; pointer.current = ''; setOpen((o) => byMouse || !o); }}>?</button>
+      ${open && html`<span ref=${bubble} id=${id} role="tooltip" class="tip-bubble">${text}</span>`}
+    </span>`;
+}
+
+function Select({ label, value, options, onChange, note, disabled }) {
+  const id = useId();
+  return html`
+    <div class="field">
+      <span class="field-head">
+        <label class="field-label" for=${id}>${label}</label>
+        ${note && html`<${Tip} text=${note} label=${`${STRINGS[langFromUrl()].help}: ${label}`} />`}
+      </span>
       <span class="select-wrap">
-        <select value=${value} disabled=${disabled} onChange=${(e) => onChange(e.currentTarget.value)}>
+        <select id=${id} value=${value} disabled=${disabled} onChange=${(e) => onChange(e.currentTarget.value)}>
           ${options.length
             ? options.map((o) => html`<option value=${o.value}>${o.label}</option>`)
             : html`<option value="">—</option>`}
         </select>
       </span>
-    </label>`;
+    </div>`;
 }
 
 function Toggle({ label, hint, checked, onChange }) {
   return html`
-    <label class="toggle" title=${hint || undefined}>
+    <span class="toggle-row"><label class="toggle">
       <input type="checkbox" checked=${checked} onChange=${(e) => onChange(e.currentTarget.checked)} />
       <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
-      <span class=${'toggle-text' + (hint ? ' has-tip' : '')}>${label}</span>
-    </label>`;
+      <span class="toggle-text">${label}</span>
+    </label>${hint && html`<${Tip} text=${hint} label=${`${STRINGS[langFromUrl()].help}: ${label}`} />`}</span>`;
 }
 
 function Segmented({ label, options, value, onChange }) {
@@ -735,7 +782,7 @@ function App() {
 
       <section class="panel">
         <div class="panel-head">
-          <h2 title=${t.keysTip}>${t.keyboard}</h2>
+          <h2>${t.keyboard}<${Tip} text=${t.keysTip} label=${`${t.help}: ${t.keyboard}`} /></h2>
           <div class="row tight">
             <div class="held">
               ${activeList.length
