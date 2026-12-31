@@ -21,7 +21,8 @@ export function createPlayer({ onChange = () => {}, onFrame = () => {}, onHit = 
     running: false, finished: false,
     pos: 0, start: 0, end: 0,
     partNotes: [], steps: [], step: 0,
-    hits: 0, misses: 0, last: null, targets: [],
+    hits: 0, misses: 0, last: null,
+    due: [], targets: [], // the notes to play now, and their pitches
   };
   const sounding = new Map(); // pitch -> note sounded by the player
   let cursor = 0;   // next song note to sound
@@ -52,20 +53,20 @@ export function createPlayer({ onChange = () => {}, onFrame = () => {}, onHit = 
     s.pos = to;
   }
 
-  function findTargets() {
+  function findDue() {
     if (s.mode === 'time') {
       const now = s.partNotes.filter((n) => n.on <= s.pos && n.off > s.pos);
-      if (now.length) return [...new Set(now.map((n) => n.m))];
-      const next = s.steps[firstFrom(s.steps, s.pos)];
-      return next ? [...new Set(next.notes.map((n) => n.m))] : [];
+      return now.length ? now : s.steps[firstFrom(s.steps, s.pos)]?.notes ?? [];
     }
-    const step = s.steps[s.step];
-    return step ? [...new Set(step.notes.filter((n) => !n.result).map((n) => n.m))] : [];
+    return s.steps[s.step]?.notes.filter((n) => !n.result) ?? [];
   }
   function refresh(force) {
-    const targets = findTargets();
-    const changed = targets.join() !== s.targets.join();
-    if (changed) s.targets = targets;
+    const due = findDue();
+    const changed = due.length !== s.due.length || due.some((n, i) => n !== s.due[i]);
+    if (changed) {
+      s.due = due;
+      s.targets = [...new Set(due.map((n) => n.m))];
+    }
     if (changed || force) onChange();
   }
 
@@ -105,7 +106,7 @@ export function createPlayer({ onChange = () => {}, onFrame = () => {}, onHit = 
   }
   function unload() {
     pause();
-    Object.assign(s, { song: null, partNotes: [], steps: [], targets: [], finished: false });
+    Object.assign(s, { song: null, partNotes: [], steps: [], due: [], targets: [], finished: false });
     onChange();
   }
 

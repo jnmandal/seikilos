@@ -33,6 +33,7 @@ Asset paths are relative (`base: './'` in `vite.config.js`), so the build also w
 - Guided practice: play one octave up and back down. The next note is ringed in olive on the keys and on the fretboard.
 - Song practice: open a `.mid` file, or drop one on the page, and pick the part you want to play. Its notes fall onto the keys, and the ones to play are ringed on the keys and the fretboard. **Wait for me** holds the song at each note or chord until you play it, while the other parts accompany you. **In time** runs at a steady tempo and counts what you hit. You can slow it down to 25% and drag the slider to any point. Turn on **Any octave** if the song lies outside your instrument's range. Files stay in the browser, and drum tracks are skipped.
 - Fretboards for tetrachordo bouzouki (C F A D, or Irish G D A D / G D A E), guitar (standard or drop D), mandolin (G D A E), and trichordo / tsouras / baglamas (D A D, with the baglamas an octave higher). Octave courses are drawn as string pairs. The page opens on the tetrachordo.
+- Tablature: with a song open, switch the keyboard panel from **Keys** to **Tab** and the part scrolls along the strings of the chosen fretboard as fret numbers. The app picks the positions, and rings just those on the fretboard. A part that doesn't fit is moved by octaves, and any notes still out of reach are named below the strings. You still play on the keys or a MIDI keyboard.
 - Bouzouki hero: turn it on in the Song panel and the notes you hit shake, then fly away in a shower of sparks.
 - Instrument sounds: bouzouki, Irish bouzouki, baglamas, guitar, mandolin, piano, or a simple synth. By default the sound follows the fretboard. The guitar and piano are recordings of those instruments. The bouzoukis, baglamas and mandolin are built from recorded steel guitar strings, paired and tuned like the real courses, because no freely licensed bouzouki samples turned up. Synthesized versions of all six are in the Sound menu too.
 - No MIDI keyboard? Click the keys, or type `A W S E D F T G Y H U J K`. `Z` and `X` shift the octave.
@@ -48,6 +49,7 @@ Asset paths are relative (`base: './'` in `vite.config.js`), so the build also w
 - `i18n.js`: interface text in Greek and English, and the `?lang=` URL handling.
 - `midifile.js`: reads Standard MIDI Files into notes and parts.
 - `player.js`: the song practice engine (position, accompaniment, checking what you play).
+- `tab.js`: picks a course and fret for each note of a song.
 - `samples.js` and `public/samples/`: the recorded sounds, and how each instrument is built from them. Sources and licences are in `public/samples/CREDITS.md`.
 - `instruments.js`: computed versions of the instruments, offered in the Sound menu, and used while the recordings load or if they can't be loaded.
 - `audio.js`: plays the notes through Web Audio.

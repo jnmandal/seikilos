@@ -80,6 +80,11 @@ export const STRINGS = {
     playSong: 'Έναρξη',
     pauseSong: 'Παύση',
     position: 'Θέση στο τραγούδι',
+    rollView: 'Προβολή τραγουδιού',
+    keysView: 'Πλήκτρα',
+    tabView: 'Ταμπλατούρα',
+    tabMoved: (n) => `Η ταμπλατούρα είναι ${Math.abs(n) === 1 ? 'μία οκτάβα' : `${Math.abs(n)} οκτάβες`} ${n > 0 ? 'ψηλότερα' : 'χαμηλότερα'} από το τραγούδι, για να χωράει στο όργανο.`,
+    tabMissing: (n) => (n === 1 ? '1 νότα δεν χωράει στο όργανο και γράφεται με το όνομά της κάτω από τις χορδές.' : `${n} νότες δεν χωράνε στο όργανο και γράφονται με το όνομά τους κάτω από τις χορδές.`),
 
     keyboard: 'Πληκτρολόγιο',
     pianoAria: 'Πλήκτρα πιάνου',
@@ -163,6 +168,11 @@ export const STRINGS = {
     playSong: 'Start',
     pauseSong: 'Pause',
     position: 'Position in song',
+    rollView: 'Song view',
+    keysView: 'Keys',
+    tabView: 'Tab',
+    tabMoved: (n) => `The tab is ${Math.abs(n) === 1 ? 'an octave' : `${Math.abs(n)} octaves`} ${n > 0 ? 'higher' : 'lower'} than the song, to fit the instrument.`,
+    tabMissing: (n) => (n === 1 ? '1 note does not fit the instrument and is named below the strings.' : `${n} notes do not fit the instrument and are named below the strings.`),
 
     keyboard: 'Keyboard',
     pianoAria: 'Piano keyboard',

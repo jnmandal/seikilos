@@ -212,6 +212,8 @@ select option { color: #1f2a33; }
 .song-line { min-height: 34px; }
 .song-panel .row.end .segmented, .song-panel .row.end .toggle-row { align-self: flex-end; }
 .roll { width: 100%; height: 220px; display: block; border: 1px solid var(--rule); border-bottom: 0; }
+.roll.tab { border-bottom: 1px solid var(--rule); margin-bottom: 12px; }
+.tab-note { margin: 0 0 12px; }
 .dropping .song-panel { outline: 2px dashed var(--olive); }
 
 /* Piano */

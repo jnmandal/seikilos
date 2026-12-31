@@ -5,6 +5,7 @@ import T from './theory.js';
 import Synth from './audio.js';
 import { parseMidi } from './midifile.js';
 import { createPlayer } from './player.js';
+import { arrange } from './tab.js';
 import { STRINGS, langFromUrl, setLangInUrl } from './i18n.js';
 import '@fontsource/gfs-didot/greek.css';
 import '@fontsource/gfs-didot/latin.css';
@@ -176,7 +177,7 @@ function Piano({ low, high, active, scalePcs, root, targets, keyLabels, nameOf, 
     </svg>`;
 }
 
-// ---------- Song roll: notes fall onto the piano keys below ----------
+// ---------- Song roll: notes fall onto the piano keys below, or scroll along tablature ----------
 
 const ROLL_MS = 3000; // how much of the song is visible
 
@@ -184,11 +185,12 @@ const ROLL_MS = 3000; // how much of the song is visible
 const SHAKE_MS = 170, FLY_MS = 650, SPARK_MS = 480;
 const FLYING_MAX = 90; // long notes are shortened so they can tumble inside the roll
 
-function launch(x, bottom, w, h) {
-  const height = Math.min(h, FLYING_MAX);
+// at: { x, y, w, h } is the block's centre and size, sparkX/sparkY where it was struck,
+// vx, vy and gravity its flight, and course (tablature only) the string that was plucked.
+function launch(at) {
   return {
-    born: performance.now(), x: x + w / 2, y: bottom - height / 2, bottom, w, h: height,
-    drift: (Math.random() - 0.5) * 260,
+    ...at,
+    born: performance.now(),
     spin: (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4),
     sparks: Array.from({ length: 16 }, () => {
       const angle = -Math.PI * (0.1 + 0.8 * Math.random()), speed = 110 + Math.random() * 210;
@@ -207,13 +209,19 @@ function drawLaunch(g, fx, now, color) {
 
   g.save();
   g.globalAlpha = 1 - k * k;
-  g.translate(fx.x + shake + fx.drift * fly, fx.y - 160 * fly - 420 * fly * fly);
+  g.translate(fx.x + shake + fx.vx * fly, fx.y + fx.vy * fly + fx.gravity * fly * fly);
   g.rotate(shake * 0.015 + fx.spin * fly);
   g.scale(1 + 0.25 * k, 1 + 0.25 * k);
   g.shadowColor = color.glow;
   g.shadowBlur = 16;
   g.fillStyle = color.block;
   g.fillRect(-fx.w / 2, -fx.h / 2, fx.w, fx.h);
+  if (fx.text != null) {
+    g.shadowBlur = 0;
+    g.fillStyle = color.text;
+    g.font = tabFont(fx.size, color.font);
+    g.fillText(fx.text, 0, 1);
+  }
   g.restore();
 
   if (age < SPARK_MS) {
@@ -222,25 +230,182 @@ function drawLaunch(g, fx, now, color) {
     g.globalAlpha = 1 - age / SPARK_MS;
     fx.sparks.forEach((p, i) => {
       g.fillStyle = i % 2 ? color.glow : color.spark;
-      g.fillRect(fx.x + p.vx * s - p.size / 2, fx.bottom + p.vy * s + 260 * s * s - p.size / 2, p.size, p.size);
+      g.fillRect(fx.sparkX + p.vx * s - p.size / 2, fx.sparkY + p.vy * s + 260 * s * s - p.size / 2, p.size, p.size);
     });
     g.restore();
   }
   return true;
 }
 
-function SongRoll({ player, frameRef, hitRef, hero, low, high, ariaLabel }) {
+const tabFont = (size, family) => `600 ${size}px ${family}`;
+
+// The roll has two layouts. Each one paints the song at its current position, and says where
+// a note that was just hit takes off from (or null if it isn't shown).
+
+function keysLayout(low, high) {
+  const { whites, blacks, width } = keyLayout(low, high);
+  const at = new Map();
+  whites.forEach(({ m, x }) => at.set(m, { x: x + 3, w: WW - 6 }));
+  blacks.forEach(({ m, x }) => at.set(m, { x: x + 1, w: BW - 2 }));
+  const octaves = whites.filter(({ m }) => T.pc(m) === 0).map(({ x }) => x);
+
+  return {
+    name: 'keys',
+    paint(g, { W, H, s, hero, color }) {
+      const kx = W / width, ky = H / ROLL_MS;
+      g.fillStyle = color('--rule');
+      octaves.forEach((x) => g.fillRect(Math.round(x * kx), 0, 1, H));
+      const mine = (n) => s.part === 'all' || n.part === s.part;
+      const fills = { hit: color('--olive'), missed: color('--terracotta'), mine: color('--blue') };
+      const paint = (own) => {
+        for (const n of s.song.notes) {
+          if (n.on > s.pos + ROLL_MS) break;
+          const key = at.get(n.m);
+          if (n.off < s.pos || !key || mine(n) !== own) continue;
+          if (hero && n.result === 'hit') continue; // it has flown away
+          const bottom = H - (n.on - s.pos) * ky;
+          const height = Math.max((n.off - n.on) * ky - 2, 3);
+          g.fillStyle = own ? fills[n.result || 'mine'] : color('--rule');
+          g.fillRect(key.x * kx, bottom - height, key.w * kx, height);
+        }
+      };
+      paint(false);
+      paint(true);
+    },
+    takeOff(n, { W, H, pos }) {
+      const key = at.get(n.m);
+      if (!key) return null;
+      const kx = W / width, ky = H / ROLL_MS;
+      const bottom = Math.min(H, H - (n.on - pos) * ky);
+      const w = key.w * kx, h = Math.min(Math.max((n.off - n.on) * ky - 2, 8), FLYING_MAX);
+      const x = key.x * kx + w / 2;
+      return { x, y: bottom - h / 2, w, h, sparkX: x, sparkY: bottom, vx: (Math.random() - 0.5) * 260, vy: -160, gravity: -420 };
+    },
+  };
+}
+
+const TAB_TOP = 58;               // room above the first course for blocks to fly through
+const TAB_LINE = 74;              // where notes are played
+const TAB_NAMES = 34;             // column with the names of the open courses
+const HEAD_W = 26, HEAD_H = 22;   // block with the fret number
+const HEAD_GAP = 2;                // space kept between blocks on the same course
+const TAB_MIN_PX = 0.16;          // px per ms at least, so quick notes stay apart on a phone
+const TAB_MIN_MS = 1500;          // but always show at least this much of the song
+const PLUCK_MS = 600;
+
+// Only the practised part is shown. Notes with no position go on an extra row below the courses,
+// by name, since they can still be played on the keys.
+function tabLayout({ at, missing }, notes, courses, nameOf) {
+  const gap = courses.length > 4 ? 32 : 40;
+  const rowY = (i) => TAB_TOP + i * gap;
+  const outsideY = rowY(courses.length);
+  const labelOf = (n) => (at.has(n) ? String(at.get(n).fret) : nameOf(n.m));
+
+  // Quick notes get narrower blocks. If the tightest ones still wouldn't fit, the whole song is
+  // spread out, so that it keeps scrolling at one speed.
+  const narrowest = (n) => 7 + labelOf(n).length * 7;
+  const room = new Map(); // note -> ms to its nearest neighbour on the same row
+  const previous = new Map();
+  let tightest = 0; // px per ms
+  for (const n of notes) {
+    const spot = at.get(n), row = spot?.course ?? 'outside', before = previous.get(row);
+    previous.set(row, n);
+    if (!before || (n.m === before.m && n.on - before.on <= 40)) continue; // doubled by another part
+    const ms = n.on - before.on;
+    room.set(before, Math.min(room.get(before) ?? Infinity, ms));
+    room.set(n, ms);
+    if (ms > 0) tightest = Math.max(tightest, (Math.max(narrowest(before), narrowest(n)) + HEAD_GAP) / ms);
+  }
+  const scaleX = (W) => {
+    const usual = Math.max((W - TAB_LINE) / ROLL_MS, TAB_MIN_PX);
+    return Math.max(usual, Math.min(tightest, (W - TAB_LINE) / TAB_MIN_MS));
+  };
+  // Width of a note's block and size of its text.
+  const headOf = (n, kx) => {
+    const text = labelOf(n).length * 9;
+    const w = Math.max(Math.min(Math.max(HEAD_W, text + 8), (room.get(n) ?? Infinity) * kx - HEAD_GAP), 10);
+    return { w, size: Math.max(9, Math.min(14, (14 * (w - 2)) / text)) };
+  };
+
+  return {
+    name: 'tab',
+    height: rowY(courses.length - 1) + 30 + (missing ? gap : 0),
+    paint(g, { W, H, s, hero, color, effects, now }) {
+      const kx = scaleX(W);
+      const x = (ms) => TAB_LINE + (ms - s.pos) * kx;
+      const last = rowY(courses.length - 1);
+
+      g.strokeStyle = color('--brass');
+      courses.forEach((course, i) => {
+        // A plucked course swings between the nut and the right edge, then settles.
+        const pluck = effects.reduce((born, fx) => (fx.course === i ? Math.max(born, fx.born) : born), -Infinity);
+        const age = now - pluck;
+        const swing = age < PLUCK_MS ? Math.sin(age * 0.11) * 6 * (1 - age / PLUCK_MS) ** 2 : 0;
+        (course.length > 1 ? [-2, 2] : [0]).forEach((offset) => {
+          g.lineWidth = course.length > 1 ? 1 : 1 + i * 0.25;
+          g.beginPath();
+          g.moveTo(TAB_NAMES, rowY(i) + offset);
+          g.quadraticCurveTo((TAB_NAMES + W) / 2, rowY(i) + offset + swing * 2, W, rowY(i) + offset);
+          g.stroke();
+        });
+      });
+      g.fillStyle = color('--terracotta');
+      g.fillRect(TAB_LINE - 1, rowY(0) - 18, 2, last - rowY(0) + 36);
+
+      const fills = { hit: color('--olive'), missed: color('--terracotta') };
+      const shown = [];
+      for (const n of s.partNotes) {
+        if (x(n.on) - HEAD_W > W) break;
+        const end = at.get(n)?.off ?? n.on;
+        if (Math.max(x(end), x(n.on) + HEAD_W / 2) < TAB_NAMES || (hero && n.result === 'hit')) continue;
+        shown.push(n);
+      }
+      g.save();
+      g.beginPath();
+      g.rect(TAB_NAMES, 0, W - TAB_NAMES, H);
+      g.clip();
+      for (const n of shown) {
+        const spot = at.get(n);
+        if (!spot) continue;
+        g.globalAlpha = 0.45;
+        g.fillStyle = fills[n.result] || color('--blue');
+        g.fillRect(x(n.on), rowY(spot.course) - 4, Math.max((spot.off - n.on) * kx - 3, 0), 8);
+      }
+      g.globalAlpha = 1;
+      for (const n of shown.reverse()) { // the next note to play ends up on top
+        const spot = at.get(n);
+        const y = spot ? rowY(spot.course) : outsideY;
+        const { w, size } = headOf(n, kx);
+        g.font = tabFont(size, color('--sans'));
+        if (spot) {
+          g.fillStyle = fills[n.result] || color('--blue');
+          g.fillRect(x(n.on) - w / 2, y - HEAD_H / 2, w, HEAD_H);
+        }
+        g.fillStyle = spot ? color('--card') : fills[n.result] || color('--ink');
+        g.fillText(labelOf(n), x(n.on), y + 1);
+      }
+      g.restore();
+
+      g.fillStyle = color('--ink');
+      courses.forEach((course, i) => g.fillText(nameOf(course[0], false), TAB_NAMES / 2, rowY(i) + 1));
+    },
+    takeOff(n, { W, pos }) {
+      const spot = at.get(n), kx = scaleX(W);
+      const { w, size } = headOf(n, kx);
+      const x = TAB_LINE + (n.on - pos) * kx, y = spot ? rowY(spot.course) : outsideY;
+      return {
+        x, y, w, size, h: HEAD_H, sparkX: x, sparkY: y, text: labelOf(n), course: spot?.course,
+        vx: -40 + Math.random() * 160, vy: -260, gravity: 450, // up in an arc, then down across the courses
+      };
+    },
+  };
+}
+
+function SongRoll({ player, frameRef, hitRef, hero, layout, ariaLabel }) {
   const canvasRef = useRef(null);
   const seekRef = useRef(null);
   const effects = useRef([]);
   const effectFrame = useRef(0);
-  const keys = useMemo(() => {
-    const { whites, blacks, width } = keyLayout(low, high);
-    const at = new Map();
-    whites.forEach(({ m, x }) => at.set(m, { x: x + 3, w: WW - 6 }));
-    blacks.forEach(({ m, x }) => at.set(m, { x: x + 1, w: BW - 2 }));
-    return { at, width, octaves: whites.filter(({ m }) => T.pc(m) === 0).map(({ x }) => x) };
-  }, [low, high]);
 
   const draw = () => {
     const canvas = canvasRef.current;
@@ -256,30 +421,14 @@ function SongRoll({ player, frameRef, hitRef, hero, low, high, ariaLabel }) {
     const g = canvas.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
-    const kx = W / keys.width, ky = H / ROLL_MS;
-    g.fillStyle = color('--rule');
-    keys.octaves.forEach((x) => g.fillRect(Math.round(x * kx), 0, 1, H));
     if (!s.song) return;
-
-    const mine = (n) => s.part === 'all' || n.part === s.part;
-    const fills = { hit: color('--olive'), missed: color('--terracotta'), mine: color('--blue') };
-    const paint = (own) => {
-      for (const n of s.song.notes) {
-        if (n.on > s.pos + ROLL_MS) break;
-        const key = keys.at.get(n.m);
-        if (n.off < s.pos || !key || mine(n) !== own) continue;
-        if (hero && n.result === 'hit') continue; // it has flown away
-        const bottom = H - (n.on - s.pos) * ky;
-        const height = Math.max((n.off - n.on) * ky - 2, 3);
-        g.fillStyle = own ? fills[n.result || 'mine'] : color('--rule');
-        g.fillRect(key.x * kx, bottom - height, key.w * kx, height);
-      }
-    };
-    paint(false);
-    paint(true);
+    g.font = tabFont(14, color('--sans'));
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
 
     const now = performance.now();
-    const colors = { block: color('--olive'), glow: color('--terracotta'), spark: color('--brass') };
+    layout.paint(g, { W, H, s, hero, color, effects: effects.current, now });
+    const colors = { block: color('--olive'), glow: color('--terracotta'), spark: color('--brass'), text: color('--card'), font: color('--sans') };
     effects.current = effects.current.filter((fx) => drawLaunch(g, fx, now, colors));
     // The player only sends frames while the song runs; let the last notes finish their flight.
     cancelAnimationFrame(effectFrame.current);
@@ -288,15 +437,14 @@ function SongRoll({ player, frameRef, hitRef, hero, low, high, ariaLabel }) {
   hitRef.current = (notes) => {
     const canvas = canvasRef.current;
     if (!hero || !canvas) return;
-    const kx = canvas.clientWidth / keys.width, H = canvas.clientHeight, ky = H / ROLL_MS;
+    const view = { W: canvas.clientWidth, H: canvas.clientHeight, pos: player.state.pos };
     notes.forEach((n) => {
-      const key = keys.at.get(n.m);
-      if (!key) return;
-      const bottom = Math.min(H, H - (n.on - player.state.pos) * ky);
-      effects.current.push(launch(key.x * kx, bottom, key.w * kx, Math.max((n.off - n.on) * ky - 2, 8)));
+      const at = layout.takeOff(n, view);
+      if (at) effects.current.push(launch(at));
     });
   };
-  useEffect(() => { if (!hero) effects.current = []; }, [hero]);
+  // Before the redraw below, so nothing flies on in the wrong layout.
+  useEffect(() => { effects.current = []; }, [hero, layout.name]);
   const frame = () => {
     draw();
     if (seekRef.current) seekRef.current.value = player.state.pos;
@@ -318,7 +466,7 @@ function SongRoll({ player, frameRef, hitRef, hero, low, high, ariaLabel }) {
     <div>
       <input ref=${seekRef} class="seek" style=${{ width: '100%' }} type="range" min=${player.state.start} max=${player.state.end} step="any"
              aria-label=${ariaLabel} onInput=${(e) => player.seek(Number(e.currentTarget.value))} />
-      <canvas ref=${canvasRef} class="roll" aria-hidden="true"></canvas>
+      <canvas ref=${canvasRef} class=${`roll ${layout.name}`} style=${{ height: layout.height ? `${layout.height}px` : '' }} aria-hidden="true"></canvas>
     </div>`;
 }
 
@@ -326,7 +474,7 @@ function SongRoll({ player, frameRef, hitRef, hero, low, high, ariaLabel }) {
 
 const INLAYS = [3, 5, 7, 9, 15, 17, 19, 21];
 
-function Fretboard({ courses, frets, active, activePcs, anyOctave, showScale, scalePcs, root, targets, doubled, nameOf, ariaLabel }) {
+function Fretboard({ courses, frets, active, activePcs, anyOctave, showScale, scalePcs, root, targets, spots, doubled, nameOf, ariaLabel }) {
   const PADL = 44, W = 920, TOP = 22;
   const gap = doubled ? 34 : 28;
   const norm = 1 - Math.pow(2, -frets / 12);
@@ -345,7 +493,8 @@ function Fretboard({ courses, frets, active, activePcs, anyOctave, showScale, sc
       const p0 = pitches[0];
       const pcv = T.pc(p0);
       const played = anyOctave ? activePcs.includes(pcv) : pitches.some((p) => active[p]);
-      const isTarget = targets.some((n) => (anyOctave ? T.pc(n) === pcv : pitches.includes(n)));
+      // spots: the exact positions picked by the tablature, instead of everywhere the note can be played.
+      const isTarget = spots ? spots.has(`${i}:${f}`) : targets.some((n) => (anyOctave ? T.pc(n) === pcv : pitches.includes(n)));
       const inScale = showScale && scalePcs.includes(pcv);
       if (!played && !isTarget && !inScale) continue;
       const kind = played ? 'played' : inScale ? (pcv === root ? 'root' : 'scale') : 'ghost';
@@ -416,6 +565,7 @@ function App() {
   const rollFrame = useRef(null);
   const rollHit = useRef(null);
   const [hero, setHero] = useState(false);
+  const [rollView, setRollView] = useState('keys'); // or 'tab'
   const [player] = useState(() => createPlayer({
     onChange: () => renderSong((n) => n + 1),
     onFrame: () => rollFrame.current?.(),
@@ -493,6 +643,12 @@ function App() {
     song.partNotes.forEach(({ m }) => { lo = Math.min(lo, m); hi = Math.max(hi, m); });
     return [Math.floor(lo / 12) * 12, Math.min(Math.ceil(hi / 12) * 12, 127)];
   }, [pianoLow, song.partNotes]);
+  const keysRoll = useMemo(() => keysLayout(viewLow, viewHigh), [viewLow, viewHigh]);
+  const showTab = rollView === 'tab' && !!song.song;
+  const tab = useMemo(() => (showTab ? arrange(song.steps, tuning.courses, inst.frets) : null), [showTab, song.steps, tuning, inst]);
+  const spots = tab && !practice
+    ? new Set(song.due.filter((n) => tab.at.has(n)).map((n) => `${tab.at.get(n).course}:${tab.at.get(n).fret}`))
+    : null;
   // Put the part's lowest note in the octave that the computer keyboard plays.
   const showPart = () => {
     const lowest = song.partNotes.reduce((min, n) => Math.min(min, n.m), 127);
@@ -795,6 +951,9 @@ function App() {
         <div class="panel-head">
           <h2>${t.keyboard}<${Tip} text=${t.keysTip} label=${`${t.help}: ${t.keyboard}`} /></h2>
           <div class="row tight">
+            ${song.song && html`
+              <${Segmented} label=${t.rollView} value=${rollView} onChange=${setRollView}
+                            options=${[{ value: 'keys', label: t.keysView }, { value: 'tab', label: t.tabView }]} />`}
             <div class="held">
               ${activeList.length
                 ? activeList.map((m) => html`
@@ -808,7 +967,10 @@ function App() {
           </div>
         </div>
         ${song.song && html`
-          <${SongRoll} player=${player} frameRef=${rollFrame} hitRef=${rollHit} hero=${hero} low=${viewLow} high=${viewHigh} ariaLabel=${t.position} />`}
+          <${SongRoll} player=${player} frameRef=${rollFrame} hitRef=${rollHit} hero=${hero} ariaLabel=${t.position}
+                       layout=${tab ? tabLayout(tab, song.partNotes, tuning.courses, nameOf) : keysRoll} />`}
+        ${tab && (tab.octaves !== 0 || tab.missing > 0) && html`
+          <p class="fine tab-note">${[tab.octaves !== 0 && t.tabMoved(tab.octaves), tab.missing > 0 && t.tabMissing(tab.missing)].filter(Boolean).join(' ')}</p>`}
         <${Piano} low=${viewLow} high=${viewHigh} active=${active} scalePcs=${scalePcs} root=${root} targets=${targets}
                   keyLabels=${keyLabels} nameOf=${nameOf} ariaLabel=${t.pianoAria}
                   onPress=${(m) => { Synth.ensure(); noteOn(m, 96); }} onRelease=${noteOff} />
@@ -833,7 +995,7 @@ function App() {
           <div class="fret-scroll">
             <${Fretboard} courses=${tuning.courses} frets=${inst.frets} active=${active} activePcs=${activePcs}
                           anyOctave=${anyOctave} showScale=${showScale} scalePcs=${scalePcs} root=${root}
-                          targets=${targets} doubled=${tuning.courses.some((c) => c.length > 1)} nameOf=${nameOf}
+                          targets=${targets} spots=${spots} doubled=${tuning.courses.some((c) => c.length > 1)} nameOf=${nameOf}
                           ariaLabel=${t.fretboard} />
           </div>
           <div class="legend">
