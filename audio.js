@@ -1,6 +1,9 @@
 // Plays notes through Web Audio, so they're audible without a sound module.
-// Sounds are either modelled instruments (see instruments.js) or a plain oscillator synth.
+// Instruments play recorded strings (see samples.js). Until those have loaded, or if they can't be,
+// a computed version stands in (see instruments.js). The computed version can also be chosen for
+// itself, as 'computed:' plus the instrument. There is also a plain oscillator synth.
 import { MODELS, renderNote } from './instruments.js';
+import { SAMPLED, loadRecordings, layersFor } from './samples.js';
 
 const Synth = (function () {
   let ctx = null;
@@ -8,7 +11,9 @@ const Synth = (function () {
   let room = null;
   let sound = 'synth';
   let warming = 0;
-  const buffers = new Map(); // "sound:pitch" -> AudioBuffer
+  const recordings = new Map(); // set -> loaded recordings, or null while loading
+  const modelOf = (name) => name.replace('computed:', '');
+  const buffers = new Map(); // "model:pitch" -> AudioBuffer
   const voices = new Map(); // key -> { sources, gain, release }; the key is the MIDI pitch unless the caller gives its own
   const sustained = new Set();
   let sustain = false;
@@ -59,12 +64,28 @@ const Synth = (function () {
     return buffer;
   }
 
-  // Compute the common notes in the background, middle of the keyboard first,
-  // so that a first press doesn't have to wait.
+  function load(name) {
+    const set = SAMPLED[name]?.set;
+    if (!set || recordings.has(set)) return;
+    recordings.set(set, null);
+    loadRecordings(set)
+      .then((list) => {
+        recordings.set(set, list);
+        if (SAMPLED[sound]?.set === set) { clearTimeout(warming); buffers.clear(); }
+      })
+      .catch((err) => {
+        console.warn('Could not load the recordings, using computed sounds:', err);
+        recordings.delete(set); // try again next time the sound is chosen
+        warm();
+      });
+  }
+
+  // Without recordings, compute the common notes in the background, middle of the
+  // keyboard first, so that a first press doesn't have to wait.
   function warm() {
     clearTimeout(warming);
-    if (!ctx || !MODELS[sound]) return;
-    const name = sound;
+    const name = modelOf(sound);
+    if (!ctx || !MODELS[name] || recordings.get(SAMPLED[sound]?.set)) return;
     const todo = Array.from({ length: 49 }, (_, i) => 40 + i)
       .filter((m) => !buffers.has(`${name}:${m}`))
       .sort((a, b) => Math.abs(a - 64) - Math.abs(b - 64));
@@ -80,7 +101,8 @@ const Synth = (function () {
     if (name === sound) return;
     sound = name;
     // Only the current sound is kept; a full set is tens of megabytes.
-    [...buffers.keys()].forEach((id) => { if (!id.startsWith(`${name}:`)) buffers.delete(id); });
+    [...buffers.keys()].forEach((id) => { if (!id.startsWith(`${modelOf(name)}:`)) buffers.delete(id); });
+    load(name);
     warm();
   }
 
@@ -89,13 +111,14 @@ const Synth = (function () {
   function noteOn(midi, velocity = 100, key = midi) {
     ensure();
     stop(key, 0.01);
-    voices.set(key, MODELS[sound] ? pluck(midi, velocity) : beep(midi, velocity));
+    voices.set(key, MODELS[modelOf(sound)] ? pluck(midi, velocity) : beep(midi, velocity));
     sustained.delete(key);
   }
 
   function pluck(midi, velocity) {
-    const source = ctx.createBufferSource();
-    source.buffer = bufferFor(sound, midi);
+    const model = modelOf(sound);
+    const instrument = SAMPLED[sound] ?? MODELS[model];
+    const recorded = recordings.get(instrument.set); // computed instruments have no set
     // Softer playing is duller as well as quieter.
     const tone = ctx.createBiquadFilter();
     tone.type = 'lowpass';
@@ -103,11 +126,31 @@ const Synth = (function () {
     tone.frequency.value = 1200 + 14000 * (velocity / 127) ** 2;
     const gain = ctx.createGain();
     gain.gain.value = 0.25 + 1.35 * (velocity / 127) ** 1.5;
-    source.connect(tone).connect(gain);
+    const layers = recorded
+      ? layersFor(instrument, recorded, midi)
+      : [{ buffer: bufferFor(model, midi), start: 0, level: 1, delay: 0, rate: 1 }];
+    const sources = layers.map((layer) => {
+      const source = ctx.createBufferSource();
+      source.buffer = layer.buffer;
+      source.playbackRate.value = layer.rate;
+      const level = ctx.createGain();
+      level.gain.value = layer.level;
+      source.connect(level).connect(tone);
+      source.start(ctx.currentTime + layer.delay, layer.start);
+      return source;
+    });
+    const eq = recorded ? instrument.eq : []; // the computed sounds have their body built in
+    eq.reduce((from, [type, hz, db, q]) => {
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = hz;
+      filter.gain.value = db;
+      filter.Q.value = q;
+      return from.connect(filter);
+    }, tone).connect(gain);
     gain.connect(master);
     gain.connect(room);
-    source.start();
-    return { sources: [source], gain, release: MODELS[sound].release };
+    return { sources, gain, release: instrument.release };
   }
 
   function beep(midi, velocity) {

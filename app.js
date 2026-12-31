@@ -74,7 +74,9 @@ function Select({ label, value, options, onChange, note, disabled }) {
       <span class="select-wrap">
         <select id=${id} value=${value} disabled=${disabled} onChange=${(e) => onChange(e.currentTarget.value)}>
           ${options.length
-            ? options.map((o) => html`<option value=${o.value}>${o.label}</option>`)
+            ? options.map((o) => (o.options
+              ? html`<optgroup label=${o.label}>${o.options.map((p) => html`<option value=${p.value}>${p.label}</option>`)}</optgroup>`
+              : html`<option value=${o.value}>${o.label}</option>`))
             : html`<option value="">—</option>`}
         </select>
       </span>
@@ -439,6 +441,15 @@ function App() {
   const inst = T.INSTRUMENTS[instrument];
   const tuning = inst.tunings[tunings[instrument]];
   const scaleOptions = Object.entries(T.SCALES).filter(([, s]) => s.family === family).map(([value, s]) => ({ value, label: s.label[lang] }));
+  const { auto, synth, ...instrumentSounds } = t.sounds;
+  const soundOptions = [
+    { value: 'auto', label: auto },
+    { label: t.recorded, options: Object.entries(instrumentSounds).map(([value, label]) => ({ value, label })) },
+    { label: t.synthesized, options: [
+      ...Object.entries(instrumentSounds).map(([value, label]) => ({ value: `computed:${value}`, label: `${label} (synth)` })),
+      { value: 'synth', label: synth },
+    ] },
+  ];
   const familyOptions = T.FAMILIES.map((f) => ({ value: f.value, label: f.label[lang] }));
   const instrumentOptions = Object.entries(T.INSTRUMENTS).map(([value, s]) => ({ value, label: s.label[lang] }));
 
@@ -688,7 +699,7 @@ function App() {
             ${midi.status === 'unsupported' && html`<p class="notice">${t.unsupported}</p>`}
             ${midi.status === 'denied' && html`<p class="notice">${t.denied}${midi.error}</p>`}
             <${Select} label=${t.sound} value=${sound} note=${t.soundTip}
-                       options=${Object.entries(t.sounds).map(([value, label]) => ({ value, label }))}
+                       options=${soundOptions}
                        onChange=${(v) => { setSound(v); document.activeElement?.blur(); /* so the letter keys play right away */ }} />
             <${Toggle} label=${t.keyLabels} checked=${keyLabels} onChange=${setKeyLabels} />
           </div>
