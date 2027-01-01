@@ -6,6 +6,7 @@ import Synth from './audio.js';
 import { parseMidi } from './midifile.js';
 import { createPlayer } from './player.js';
 import { arrange } from './tab.js';
+import { SONGS, fetchSong } from './songs.js';
 import { STRINGS, langFromUrl, setLangInUrl } from './i18n.js';
 import '@fontsource/gfs-didot/greek.css';
 import '@fontsource/gfs-didot/latin.css';
@@ -123,6 +124,108 @@ const RestartIcon = () => html`
   </svg>`;
 
 const Meander = () => html`<div class="meander" aria-hidden="true"></div>`;
+
+// ---------- Song picker: a game-style menu of song cards ----------
+
+const Stars = ({ n, label }) => html`
+  <span class="stars" role="img" aria-label=${label}>
+    ${Array.from({ length: 5 }, (_, i) => html`<span key=${i} class=${i < n ? 'star on' : 'star'}>★</span>`)}
+  </span>`;
+
+// A grid of song cards you move through with the arrow keys and pick with Enter,
+// like a song select in a game. The library is paginated, so dozens of songs stay
+// a couple of rows tall. The last card opens a file of your own.
+const PAGE_SIZE = 6;
+
+const pageOf = (sel) => {
+  const pos = sel === 'own' ? SONGS.length : SONGS.findIndex((s) => s.file === sel);
+  return pos < 0 ? 0 : Math.floor(pos / PAGE_SIZE);
+};
+
+function SongPicker({ lang, selected, t, onPick, onPickOwn }) {
+  const [page, setPage] = useState(() => pageOf(selected));
+  const [focus, setFocus] = useState(0);
+  const cards = useRef([]);
+  const refocus = useRef(false); // set when a page change should move focus onto its first card
+  const pages = Math.max(1, Math.ceil((SONGS.length + 1) / PAGE_SIZE));
+  const start = page * PAGE_SIZE;
+  const shown = SONGS.slice(start, start + PAGE_SIZE);
+  const ownHere = SONGS.length >= start && SONGS.length < start + PAGE_SIZE;
+  const count = shown.length + (ownHere ? 1 : 0);
+
+  // Follow the selection when it changes from outside the picker.
+  useEffect(() => { setPage(pageOf(selected)); }, [selected]);
+  useLayoutEffect(() => {
+    if (refocus.current) { refocus.current = false; cards.current[0]?.focus(); }
+  }, [page]);
+
+  const goto = (p) => {
+    const next = Math.max(0, Math.min(pages - 1, p));
+    if (next === page) return;
+    refocus.current = true;
+    setPage(next);
+    setFocus(0);
+  };
+  const move = (d) => {
+    const next = (focus + d + count) % count;
+    setFocus(next);
+    cards.current[next]?.focus();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'PageDown') { e.preventDefault(); goto(page + 1); }
+    else if (e.key === 'PageUp') { e.preventDefault(); goto(page - 1); }
+    else if (e.key === 'Home') { e.preventDefault(); setFocus(0); cards.current[0]?.focus(); }
+    else if (e.key === 'End') { e.preventDefault(); setFocus(count - 1); cards.current[count - 1]?.focus(); }
+  };
+
+  return html`
+    <div class="song-picker-wrap">
+      ${pages > 1 && html`
+        <div class="song-pager">
+          <button type="button" class="btn icon" aria-label=${t.prevPage} title=${t.prevPage}
+                  disabled=${page === 0} onClick=${() => goto(page - 1)}>‹</button>
+          <span class="song-page">${page + 1} / ${pages}</span>
+          <button type="button" class="btn icon" aria-label=${t.nextPage} title=${t.nextPage}
+                  disabled=${page === pages - 1} onClick=${() => goto(page + 1)}>›</button>
+        </div>`}
+      <div class="song-picker" role="listbox" aria-label=${t.chosenSong} onKeyDown=${onKeyDown}>
+        ${shown.map((s, j) => html`
+          <button type="button" role="option" aria-selected=${selected === s.file}
+                  class=${'song-card' + (selected === s.file ? ' on' : '')}
+                  ref=${(el) => { cards.current[j] = el; }}
+                  tabindex=${focus === j ? 0 : -1}
+                  onFocus=${() => setFocus(j)}
+                  onClick=${() => onPick(s.file)}>
+            <img class="song-cover" src=${`songs/${s.cover}`} alt="" width="88" height="88" loading="lazy" />
+            <span class="song-card-body">
+              <span class="song-card-title">${s.title[lang]}</span>
+              <span class="song-card-artist">${s.artist[lang]}</span>
+              <span class="song-card-meta">
+                <${Stars} n=${s.difficulty} label=${`${t.difficulty}: ${s.difficulty} / 5`} />
+                <span>${s.key[lang]}</span>
+                <span>${s.tempo} BPM</span>
+              </span>
+              <span class="song-card-blurb">${s.blurb[lang]}</span>
+            </span>
+          </button>`)}
+        ${ownHere && html`
+          <button type="button" role="option" aria-selected=${selected === 'own'}
+                  class="song-card own"
+                  ref=${(el) => { cards.current[shown.length] = el; }}
+                  tabindex=${focus === shown.length ? 0 : -1}
+                  onFocus=${() => setFocus(shown.length)}
+                  onClick=${onPickOwn}>
+            <span class="song-cover own-cover" aria-hidden="true">+</span>
+            <span class="song-card-body">
+              <span class="song-card-title">${t.ownSong}</span>
+              <span class="song-card-blurb">${t.ownSongTip}</span>
+            </span>
+          </button>`}
+      </div>
+    </div>`;
+}
 
 // ---------- Piano ----------
 
@@ -572,8 +675,11 @@ function App() {
     onHit: (notes) => rollHit.current?.(notes),
   }));
   const song = player.state;
-  const [songName, setSongName] = useState('');
-  const [songError, setSongError] = useState(false);
+  const [songId, setSongId] = useState(''); // a library file, or 'own'
+  const [ownSong, setOwnSong] = useState(null); // the last file the player opened: { name, data }
+  const [songError, setSongError] = useState(''); // or 'file', 'library'
+  const songRequest = useRef(0);
+  const speedId = useId();
   const [dropping, setDropping] = useState(false);
   const fileRef = useRef(null);
 
@@ -654,19 +760,33 @@ function App() {
     const lowest = song.partNotes.reduce((min, n) => Math.min(min, n.m), 127);
     setPianoLow(clampLow(Math.floor(lowest / 12) * 12 - 12));
   };
-  async function openSong(file) {
-    if (!file) return;
+  // Songs load in the background, so only the latest choice counts.
+  async function loadSong(id, read, failure) {
+    const request = ++songRequest.current;
     try {
-      player.load(parseMidi(await file.arrayBuffer()));
-      setSongName(file.name.replace(/\.(midi?|kar)$/i, ''));
-      setSongError(false);
+      const data = await read();
+      if (request !== songRequest.current) return;
+      player.load(parseMidi(data));
+      setSongId(id);
+      setSongError('');
       setPractice(false);
       showPart();
     } catch (err) {
-      console.warn('Could not open MIDI file:', err);
-      setSongError(true);
+      if (request !== songRequest.current) return;
+      console.warn('Could not open song:', err);
+      setSongError(failure);
     }
   }
+  const openSong = (file) => file && loadSong('own', async () => {
+    const data = await file.arrayBuffer();
+    parseMidi(data); // an unreadable file shouldn't replace the last good one
+    setOwnSong({ name: file.name.replace(/\.(midi?|kar)$/i, ''), data });
+    return data;
+  }, 'file');
+  const chooseSong = (id) => (id === 'own'
+    ? loadSong(id, () => ownSong.data, 'file')
+    : loadSong(id, () => fetchSong(id), 'library'));
+  const closeSong = () => { songRequest.current += 1; player.unload(); setSongId(''); };
   const toggleSong = () => {
     if (song.running) { player.pause(); return; }
     setPractice(false);
@@ -908,27 +1028,34 @@ function App() {
         <div class="stack">
           <input ref=${fileRef} type="file" accept=".mid,.midi,.kar,audio/midi,audio/x-midi" hidden
                  onChange=${(e) => { openSong(e.currentTarget.files[0]); e.currentTarget.value = ''; }} />
-          <div class="row tight">
-            ${song.song
-              ? html`<span class="song-name" title=${songName}>${songName}</span>`
-              : html`<p class="fine grow">${t.songIntro}</p>`}
-            <button type="button" class="btn" onClick=${() => fileRef.current.click()}>${t.openSong}</button>
-            ${song.song && html`<button type="button" class="btn icon" aria-label=${t.closeSong} title=${t.closeSong} onClick=${player.unload}>×</button>`}
-          </div>
-          ${songError && html`<p class="notice" role="alert">${t.songError}</p>`}
+          <${SongPicker} lang=${lang} selected=${songId} t=${t}
+                        onPick=${chooseSong} onPickOwn=${() => fileRef.current.click()} />
+          ${songError && html`<p class="notice" role="alert">${songError === 'file' ? t.songError : t.libraryError}</p>`}
+          ${!song.song && html`<p class="fine">${t.songIntro}</p>`}
           ${song.song && html`
             <div class="row end wrap">
               <div class="w-part">
                 <${Select} label=${t.part} value=${song.part} options=${partOptions} onChange=${(v) => { player.setPart(v); showPart(); }} />
               </div>
-              <div class="w-speed">
-                <${Select} label=${t.speed} value=${String(song.speed)} onChange=${(v) => player.setSpeed(Number(v))}
-                           options=${[0.25, 0.5, 0.75, 1, 1.25].map((v) => ({ value: String(v), label: `${v * 100}%` }))} />
+              <div class="w-speed field">
+                <span class="field-head"><label class="field-label" for=${speedId}>${t.speed}</label></span>
+                <span class="number-wrap">
+                  <input id=${speedId} type="number" min="1" step="1"
+                         value=${Math.round(song.speed * 100)}
+                         onChange=${(e) => {
+                           if (e.currentTarget.value === '') return; // cleared, mid-typing
+                           const v = Number(e.currentTarget.value);
+                           if (!Number.isFinite(v)) return;
+                           player.setSpeed(Math.max(1, v) / 100);
+                         }} />
+                  <span class="number-unit" aria-hidden="true">%</span>
+                </span>
               </div>
               <${Segmented} label=${t.songMode} value=${song.mode} onChange=${player.setMode}
                             options=${[{ value: 'wait', label: t.waitMode }, { value: 'time', label: t.timeMode }]} />
               ${song.mode === 'time' && html`<${Toggle} label=${t.hearPart} checked=${song.hearPart} onChange=${player.setHearPart} />`}
               <${Toggle} label="Bouzouki hero" hint=${t.heroTip} checked=${hero} onChange=${setHero} />
+              <button type="button" class="btn icon" aria-label=${t.closeSong} title=${t.closeSong} onClick=${closeSong}>×</button>
             </div>
             <div class="practice-line song-line">
               <button type="button" class=${'btn icon' + (song.running ? ' on' : '')}

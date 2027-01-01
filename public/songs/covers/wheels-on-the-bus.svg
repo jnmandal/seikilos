@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <!-- cover: brass field, bus wheel -->
+  <rect width="240" height="240" fill="#a4884f"/>
+  <rect x="12" y="12" width="216" height="216" fill="none" stroke="#f2ead6" stroke-width="3"/>
+  <circle cx="120" cy="120" r="52" fill="none" stroke="#f2ead6" stroke-width="8"/>
+  <g stroke="#f2ead6" stroke-width="6" stroke-linecap="round">
+    <path d="M120 72 V168"/>
+    <path d="M86 86 L154 154"/>
+    <path d="M154 86 L86 154"/>
+  </g>
+  <circle cx="120" cy="120" r="12" fill="#f2ead6"/>
+  <g stroke="#f2ead6" stroke-width="4" stroke-linecap="round" opacity="0.6">
+    <path d="M48 196 h28 M164 196 h28"/>
+  </g>
+  <g fill="#f2ead6">
+    <rect x="24" y="24" width="12" height="4"/><rect x="24" y="24" width="4" height="12"/>
+    <rect x="204" y="24" width="12" height="4"/><rect x="212" y="24" width="4" height="12"/>
+    <rect x="24" y="212" width="12" height="4"/><rect x="24" y="204" width="4" height="12"/>
+    <rect x="204" y="212" width="12" height="4"/><rect x="212" y="204" width="4" height="12"/>
+  </g>
+  <text x="120" y="220" text-anchor="middle" font-family="Georgia, serif" font-size="16" fill="#f2ead6">V</text>
+</svg>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <!-- cover: wood field, olive tree with a terracotta star -->
+  <rect width="240" height="240" fill="#dcc297"/>
+  <rect x="12" y="12" width="216" height="216" fill="none" stroke="#66703a" stroke-width="3"/>
+  <path d="M120 44 L126 54 L120 64 L114 54 Z" fill="#b5502c"/>
+  <g fill="#66703a">
+    <path d="M120 60 L88 106 H152 Z"/>
+    <path d="M120 92 L76 150 H164 Z"/>
+    <path d="M120 128 L64 194 H176 Z"/>
+    <rect x="110" y="194" width="20" height="14"/>
+  </g>
+  <g fill="#66703a">
+    <rect x="24" y="24" width="12" height="4"/><rect x="24" y="24" width="4" height="12"/>
+    <rect x="204" y="24" width="12" height="4"/><rect x="212" y="24" width="4" height="12"/>
+    <rect x="24" y="212" width="12" height="4"/><rect x="24" y="204" width="4" height="12"/>
+    <rect x="204" y="212" width="12" height="4"/><rect x="212" y="204" width="4" height="12"/>
+  </g>
+  <text x="120" y="220" text-anchor="middle" font-family="Georgia, serif" font-size="16" fill="#66703a">III</text>
+</svg>

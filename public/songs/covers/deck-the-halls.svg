@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <!-- cover: olive field, garland swags with holly berries -->
+  <rect width="240" height="240" fill="#66703a"/>
+  <rect x="12" y="12" width="216" height="216" fill="none" stroke="#dde0c6" stroke-width="3"/>
+  <g fill="none" stroke="#dde0c6" stroke-width="6" stroke-linecap="round">
+    <path d="M44 76 Q120 132 196 76"/>
+    <path d="M44 120 Q120 176 196 120"/>
+  </g>
+  <g fill="#b5502c">
+    <circle cx="106" cy="112" r="7"/><circle cx="120" cy="118" r="7"/><circle cx="134" cy="112" r="7"/>
+    <circle cx="106" cy="156" r="7"/><circle cx="120" cy="162" r="7"/><circle cx="134" cy="156" r="7"/>
+  </g>
+  <g fill="#dde0c6">
+    <rect x="24" y="24" width="12" height="4"/><rect x="24" y="24" width="4" height="12"/>
+    <rect x="204" y="24" width="12" height="4"/><rect x="212" y="24" width="4" height="12"/>
+    <rect x="24" y="212" width="12" height="4"/><rect x="24" y="204" width="4" height="12"/>
+    <rect x="204" y="212" width="12" height="4"/><rect x="212" y="204" width="4" height="12"/>
+  </g>
+  <text x="120" y="220" text-anchor="middle" font-family="Georgia, serif" font-size="16" fill="#dde0c6">I</text>
+</svg>
