@@ -16,6 +16,7 @@
   --brass: #a4884f;
   --bone: #f2ead6;
   --on-color: #faf5ea;
+  --pine: #35603f;
 
   --serif: 'GFS Didot', 'Didot', 'Bodoni 72', Georgia, serif;
   --sans: 'Commissioner', 'Avenir Next', 'Futura', system-ui, sans-serif;
@@ -37,6 +38,7 @@
   --brass: #9c8250;
   --bone: #d9cfb8;
   --on-color: #121c26;
+  --pine: #4a8157;
 }
 
 * { box-sizing: border-box; }
@@ -246,6 +248,33 @@ select option { color: #1f2a33; }
 .dropping .song-panel { outline: 2px dashed var(--olive); }
 
 /* Piano */
+/* Meraklis mode's Christmas tree, beside the roll and keys */
+.keys-stage { display: flex; gap: 20px; align-items: flex-end; }
+.keys-main { flex: 1; min-width: 0; }
+.tree-side { flex: none; width: 170px; max-width: 50%; transition: width 600ms cubic-bezier(0.23, 1, 0.32, 1); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.tree { width: 100%; height: auto; display: block; overflow: visible; }
+.tree-tier { fill: var(--pine); }
+.tree-shade { fill: #000; opacity: 0.14; }
+.tree-trunk { fill: var(--wood); }
+.tree-pot { fill: var(--terracotta); }
+.tree-pot-band { stroke: var(--bone); stroke-width: 2; stroke-dasharray: 5 3; fill: none; }
+.tree-star { fill: none; stroke: var(--brass); stroke-width: 1.6; stroke-linejoin: round; transition: fill 400ms; }
+.tree-star.lit { fill: var(--brass); filter: drop-shadow(0 0 6px var(--brass)); animation: star-glow 1.6s ease-in-out infinite; }
+@keyframes star-glow { 50% { filter: drop-shadow(0 0 12px var(--brass)); } }
+.ornament-body { animation: ornament-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1); transform-box: fill-box; transform-origin: center; }
+@keyframes ornament-pop { from { transform: scale(1.8); } }
+.ornament-cap { fill: var(--brass); }
+.present { animation: present-drop 600ms cubic-bezier(0.34, 1.4, 0.64, 1) both; }
+.present-box { stroke: rgb(0 0 0 / 0.18); stroke-width: 0.6; }
+.present-lid { filter: brightness(0.88); }
+@keyframes present-drop { from { transform: translateY(-60px); opacity: 0; } 30% { opacity: 1; } }
+.ornament-shine { fill: #fff; opacity: 0.45; }
+.tree-count { text-align: center; }
+.tree-flights { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
+.reindeer { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 6; }
+@media (max-width: 720px) { .reindeer { display: none; } }
+@media (max-width: 720px) { .tree-side { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ornament-body, .tree-star.lit, .present { animation: none; } .tree-side { transition: none; } }
 .piano { width: 100%; height: auto; display: block; touch-action: none; user-select: none; }
 .wkey { fill: var(--bone); stroke: var(--ink); stroke-width: 1; cursor: pointer; }
 .bkey { fill: var(--ink); stroke: var(--ink); cursor: pointer; }

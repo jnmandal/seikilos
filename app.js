@@ -6,6 +6,8 @@ import Synth from './audio.js';
 import { parseMidi } from './midifile.js';
 import { createPlayer } from './player.js';
 import { arrange } from './tab.js';
+import { ChristmasTree } from './tree.js';
+import { Reindeer } from './reindeer.js';
 import { SONGS, fetchSong } from './songs.js';
 import { STRINGS, langFromUrl, setLangInUrl } from './i18n.js';
 import '@fontsource/gfs-didot/greek.css';
@@ -284,7 +286,7 @@ function Piano({ low, high, active, scalePcs, root, targets, keyLabels, nameOf, 
 
 const ROLL_MS = 3000; // how much of the song is visible
 
-// Bouzouki hero: a hit note shakes on the spot, then flies off spinning in a shower of sparks.
+// Meraklis mode: a hit note shakes on the spot, then flies off spinning in a shower of sparks.
 const SHAKE_MS = 170, FLY_MS = 650, SPARK_MS = 480;
 const FLYING_MAX = 90; // long notes are shortened so they can tumble inside the roll
 
@@ -305,27 +307,30 @@ function launch(at) {
 // Draws one effect at its current age; returns false once it's over.
 function drawLaunch(g, fx, now, color) {
   const age = now - fx.born;
-  if (age > SHAKE_MS + FLY_MS) return false;
+  // A note headed for the tree only shakes here; the tree draws its flight.
+  if (age > (fx.toTree ? Math.max(SHAKE_MS, SPARK_MS) : SHAKE_MS + FLY_MS)) return false;
   const fly = Math.max(0, age - SHAKE_MS) / 1000;
   const k = (fly * 1000) / FLY_MS;
   const shake = fly ? 0 : Math.sin(age * 0.16) * 5 * (0.4 + age / SHAKE_MS);
 
-  g.save();
-  g.globalAlpha = 1 - k * k;
-  g.translate(fx.x + shake + fx.vx * fly, fx.y + fx.vy * fly + fx.gravity * fly * fly);
-  g.rotate(shake * 0.015 + fx.spin * fly);
-  g.scale(1 + 0.25 * k, 1 + 0.25 * k);
-  g.shadowColor = color.glow;
-  g.shadowBlur = 16;
-  g.fillStyle = color.block;
-  g.fillRect(-fx.w / 2, -fx.h / 2, fx.w, fx.h);
-  if (fx.text != null) {
-    g.shadowBlur = 0;
-    g.fillStyle = color.text;
-    g.font = tabFont(fx.size, color.font);
-    g.fillText(fx.text, 0, 1);
+  if (!fx.toTree || !fly) {
+    g.save();
+    g.globalAlpha = 1 - k * k;
+    g.translate(fx.x + shake + fx.vx * fly, fx.y + fx.vy * fly + fx.gravity * fly * fly);
+    g.rotate(shake * 0.015 + fx.spin * fly);
+    g.scale(1 + 0.25 * k, 1 + 0.25 * k);
+    g.shadowColor = color.glow;
+    g.shadowBlur = 16;
+    g.fillStyle = color.block;
+    g.fillRect(-fx.w / 2, -fx.h / 2, fx.w, fx.h);
+    if (fx.text != null) {
+      g.shadowBlur = 0;
+      g.fillStyle = color.text;
+      g.font = tabFont(fx.size, color.font);
+      g.fillText(fx.text, 0, 1);
+    }
+    g.restore();
   }
-  g.restore();
 
   if (age < SPARK_MS) {
     const s = age / 1000;
@@ -504,7 +509,7 @@ function tabLayout({ at, missing }, notes, courses, nameOf) {
   };
 }
 
-function SongRoll({ player, frameRef, hitRef, hero, layout, ariaLabel }) {
+function SongRoll({ player, frameRef, hitRef, treeRef, aimRef, cheerRef, hero, layout, ariaLabel }) {
   const canvasRef = useRef(null);
   const seekRef = useRef(null);
   const effects = useRef([]);
@@ -541,10 +546,36 @@ function SongRoll({ player, frameRef, hitRef, hero, layout, ariaLabel }) {
     const canvas = canvasRef.current;
     if (!hero || !canvas) return;
     const view = { W: canvas.clientWidth, H: canvas.clientHeight, pos: player.state.pos };
+    const box = canvas.getBoundingClientRect();
     notes.forEach((n) => {
       const at = layout.takeOff(n, view);
-      if (at) effects.current.push(launch(at));
+      if (!at) return;
+      const toTree = !!treeRef.current?.({ x: box.left + at.x, y: box.top + at.y, w: at.w, h: at.h, text: at.text, size: at.size, delay: SHAKE_MS });
+      effects.current.push(launch({ ...at, toTree }));
     });
+    if (notes.length) cheerRef.current?.();
+  };
+  // Where the i-th reindeer should fly: the i-th next note to play (wrapping round if there are
+  // more reindeer than notes left), kept inside the roll.
+  aimRef.current = (i = 0) => {
+    const canvas = canvasRef.current;
+    if (!canvas || !canvas.getClientRects().length) return null;
+    const s = player.state;
+    const box = canvas.getBoundingClientRect();
+    const view = { W: box.width, H: box.height, pos: s.pos };
+    const coming = [];
+    for (const n of s.partNotes) {
+      if (n.result || n.off < s.pos) continue;
+      coming.push(n);
+      if (coming.length > i) break;
+    }
+    const next = coming.length ? coming[i % coming.length] : null;
+    const at = next && layout.takeOff(next, view);
+    if (!at) return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    return {
+      x: box.left + Math.min(Math.max(at.x, 40), box.width - 40),
+      y: box.top + Math.min(Math.max(at.y, 50), box.height - 10),
+    };
   };
   // Before the redraw below, so nothing flies on in the wrong layout.
   useEffect(() => { effects.current = []; }, [hero, layout.name]);
@@ -562,6 +593,7 @@ function SongRoll({ player, frameRef, hitRef, hero, layout, ariaLabel }) {
       cancelAnimationFrame(effectFrame.current);
       frameRef.current = null;
       hitRef.current = null;
+      aimRef.current = null;
     };
   }, []);
 
@@ -667,7 +699,11 @@ function App() {
   const [, renderSong] = useState(0);
   const rollFrame = useRef(null);
   const rollHit = useRef(null);
-  const [hero, setHero] = useState(false);
+  const treeFlight = useRef(null);
+  const reindeerAim = useRef(null);
+  const reindeerCheer = useRef(null);
+  const [treeRound, setTreeRound] = useState(1); // kept here so the tree's size outlasts songs and Meraklis mode
+  const [hero, setHero] = useState(true);
   const [rollView, setRollView] = useState('keys'); // or 'tab'
   const [player] = useState(() => createPlayer({
     onChange: () => renderSong((n) => n + 1),
@@ -840,6 +876,7 @@ function App() {
   }
   const handlers = useRef({});
   handlers.current = { noteOn, noteOff };
+
 
   // --- Scale player: up and down on repeat until stopped ---
   const [playing, setPlaying] = useState(false);
@@ -1054,7 +1091,7 @@ function App() {
               <${Segmented} label=${t.songMode} value=${song.mode} onChange=${player.setMode}
                             options=${[{ value: 'wait', label: t.waitMode }, { value: 'time', label: t.timeMode }]} />
               ${song.mode === 'time' && html`<${Toggle} label=${t.hearPart} checked=${song.hearPart} onChange=${player.setHearPart} />`}
-              <${Toggle} label="Bouzouki hero" hint=${t.heroTip} checked=${hero} onChange=${setHero} />
+              <${Toggle} label=${t.hero} hint=${t.heroTip} checked=${hero} onChange=${setHero} />
               <button type="button" class="btn icon" aria-label=${t.closeSong} title=${t.closeSong} onClick=${closeSong}>×</button>
             </div>
             <div class="practice-line song-line">
@@ -1093,14 +1130,24 @@ function App() {
             <button type="button" class="btn icon" aria-label=${t.octaveUp} onClick=${() => setPianoLow((v) => clampLow(v + 12))}>›</button>
           </div>
         </div>
-        ${song.song && html`
-          <${SongRoll} player=${player} frameRef=${rollFrame} hitRef=${rollHit} hero=${hero} ariaLabel=${t.position}
-                       layout=${tab ? tabLayout(tab, song.partNotes, tuning.courses, nameOf) : keysRoll} />`}
-        ${tab && (tab.octaves !== 0 || tab.missing > 0) && html`
-          <p class="fine tab-note">${[tab.octaves !== 0 && t.tabMoved(tab.octaves), tab.missing > 0 && t.tabMissing(tab.missing)].filter(Boolean).join(' ')}</p>`}
-        <${Piano} low=${viewLow} high=${viewHigh} active=${active} scalePcs=${scalePcs} root=${root} targets=${targets}
-                  keyLabels=${keyLabels} nameOf=${nameOf} ariaLabel=${t.pianoAria}
-                  onPress=${(m) => { Synth.ensure(); noteOn(m, 96); }} onRelease=${noteOff} />
+        <div class="keys-stage">
+          <div class="keys-main">
+            ${song.song && html`
+              <${SongRoll} player=${player} frameRef=${rollFrame} hitRef=${rollHit} treeRef=${treeFlight}
+                           aimRef=${reindeerAim} cheerRef=${reindeerCheer} hero=${hero} ariaLabel=${t.position}
+                           layout=${tab ? tabLayout(tab, song.partNotes, tuning.courses, nameOf) : keysRoll} />`}
+            ${tab && (tab.octaves !== 0 || tab.missing > 0) && html`
+              <p class="fine tab-note">${[tab.octaves !== 0 && t.tabMoved(tab.octaves), tab.missing > 0 && t.tabMissing(tab.missing)].filter(Boolean).join(' ')}</p>`}
+            <${Piano} low=${viewLow} high=${viewHigh} active=${active} scalePcs=${scalePcs} root=${root} targets=${targets}
+                      keyLabels=${keyLabels} nameOf=${nameOf} ariaLabel=${t.pianoAria}
+                      onPress=${(m) => { Synth.ensure(); noteOn(m, 96); }} onRelease=${noteOff} />
+          </div>
+          ${hero && song.song && html`
+            <${ChristmasTree} flightRef=${treeFlight} hits=${song.hits} finished=${song.finished}
+                              round=${treeRound} onNextRound=${() => setTreeRound((r) => r + 1)}
+                              label=${t.tree} countLabel=${t.ornaments} />`}
+          ${hero && song.song && treeRound > 1 && html`<${Reindeer} count=${treeRound - 1} aimRef=${reindeerAim} cheerRef=${reindeerCheer} />`}
+        </div>
       </section>
 
       <section class="panel">
